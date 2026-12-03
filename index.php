@@ -75,9 +75,9 @@ require __DIR__ . '/includes/header.php';
 
 <div class="page-heading">
     <div>
-        <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Beranda</div>
-        <h1>Halo, <?= e(auth_user()['nama']) ?> <i class="bi bi-emoji-smile text-warning"></i></h1>
-        <p>Ringkasan penjualan, pembelian, produk, dan peringatan stok hari ini.</p>
+        <div class="breadcrumb-mini"><i class="bi bi-grid-1x2"></i> Dashboard <span class="crumb-sep">/</span> Ringkasan</div>
+        <h1>Ringkasan operasional</h1>
+        <p>Selamat datang kembali, <?= e(auth_user()['nama']) ?>. Pantau arus penjualan, pembelian, dan kesehatan stok hari ini.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if (has_role('Admin', 'Staff Purchasing')): ?>

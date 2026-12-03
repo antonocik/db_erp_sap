@@ -45,45 +45,49 @@ $isNew = query('baru') === '1';
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Invoice <?= e($so['invoice_no']) ?> &middot; <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="assets/css/style.css?v=<?= (int) @filemtime(__DIR__ . '/assets/css/style.css') ?>" rel="stylesheet">
     <style>
-        :root { --accent: #2f6bff; --border: #e3e8f2; --muted: #6b7688; }
+        :root { --accent: #0f7a5a; --border: #dde4dc; --muted: #6b7871; }
         body {
-            font-family: 'Inter', system-ui, sans-serif;
-            background: #eef2f9;
-            color: #1b2434;
+            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+            background: #eef1ea;
+            color: #17231f;
             font-size: 13px;
         }
         .invoice-wrap { max-width: 840px; margin: 28px auto; padding: 0 14px 40px; }
         .invoice-sheet {
             background: #fff;
-            border-radius: 16px;
-            box-shadow: 0 24px 60px -36px rgba(16, 26, 46, 0.6);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            box-shadow: 0 24px 60px -36px rgba(7, 17, 14, 0.42);
             padding: 42px 44px;
         }
         .invoice-brand { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
         .brand-mark {
             width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center;
-            background: linear-gradient(135deg, #3b7bff, #1f4fd8); color: #fff; font-size: 22px;
+            background: linear-gradient(145deg, #168b6b, #0a5c44); color: #fff; font-size: 22px;
+            box-shadow: 0 12px 26px -15px rgba(15, 122, 90, 0.9);
         }
-        .invoice-title { font-size: 26px; font-weight: 700; letter-spacing: 0.12em; color: #0b1220; }
+        .invoice-title { font-size: 26px; font-weight: 800; letter-spacing: 0.14em; color: #0a1c17; }
         .muted { color: var(--muted); }
         .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 30px 0 24px; }
         .meta-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
         table.items { width: 100%; border-collapse: collapse; margin-top: 6px; }
         table.items th {
-            font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #7b8698;
-            border-bottom: 1px solid var(--border); padding: 10px 8px; text-align: left; background: #f8fafd;
+            font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.1em; color: #738078; font-weight: 700;
+            border-bottom: 1px solid var(--border); padding: 10px 8px; text-align: left; background: #f7f9f5;
         }
-        table.items td { padding: 11px 8px; border-bottom: 1px solid #edf1f8; vertical-align: top; }
+        table.items td { padding: 11px 8px; border-bottom: 1px solid #edf1ea; vertical-align: top; }
         table.items th.num, table.items td.num { text-align: right; }
         .total-box { margin-left: auto; width: 300px; margin-top: 18px; }
         .total-row { display: flex; justify-content: space-between; padding: 6px 0; }
         .total-row.grand { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 12px; font-size: 16px; font-weight: 700; }
         .terbilang {
-            background: #f8fafd; border: 1px dashed #cfd9ea; border-radius: 10px;
+            background: #f7f9f4; border: 1px dashed #cfd9cf; border-radius: 10px;
             padding: 10px 14px; font-size: 12px; margin-top: 18px;
         }
         .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 46px; }

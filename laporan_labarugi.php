@@ -283,7 +283,7 @@ require __DIR__ . '/includes/header.php';
                     <span class="money fw-bold fs-5 <?= $labaBersih < 0 ? 'text-danger' : 'text-success' ?>"><?= rupiah($labaBersih) ?></span>
                 </div>
 
-                <div class="mt-2 p-3 rounded-3" style="background:#f8fafd;border:1px dashed #cfd9ea">
+                <div class="mt-2 p-3 rounded-3" style="background:#f7f9f4;border:1px dashed #cfd9cf">
                     <div class="d-flex justify-content-between" style="font-size:12.5px">
                         <span class="text-muted">Kas masuk periode</span>
                         <span class="money"><?= rupiah($kasMasuk) ?></span>

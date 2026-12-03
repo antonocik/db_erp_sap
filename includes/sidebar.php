@@ -41,6 +41,7 @@ $menu = [
             <strong><?= APP_NAME ?></strong>
             <small>ERP Persediaan</small>
         </div>
+        <span class="brand-version">v<?= e(APP_VERSION) ?></span>
     </div>
 
     <nav class="sidebar-nav">

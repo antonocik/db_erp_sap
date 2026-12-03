@@ -21,12 +21,31 @@
         }
     };
 
+    function polishDataTableControls(table) {
+        var wrapper = table.closest('.dataTables_wrapper');
+        if (!wrapper) {
+            return;
+        }
+
+        var lengthSelect = wrapper.querySelector('select[name$="_length"]');
+        if (lengthSelect) {
+            lengthSelect.classList.add('form-select', 'form-select-sm');
+            lengthSelect.setAttribute('aria-label', 'Jumlah data per halaman');
+        }
+
+        var searchInput = wrapper.querySelector('.dataTables_filter input, .dt-search input');
+        if (searchInput) {
+            searchInput.setAttribute('aria-label', 'Cari data');
+        }
+    }
+
     window.initDataTable = function (selector, options) {
         var table = typeof selector === 'string' ? document.querySelector(selector) : selector;
         if (!table || !window.jQuery || !window.jQuery.fn.DataTable) {
             return null;
         }
         if (window.jQuery.fn.DataTable.isDataTable(table)) {
+            polishDataTableControls(table);
             return window.jQuery(table).DataTable();
         }
 
@@ -40,7 +59,9 @@
                  '<"row align-items-center mt-3"<"col-sm-auto"i><"col-sm-auto ms-auto"p>>'
         };
 
-        return window.jQuery(table).DataTable(Object.assign({}, defaults, options || {}));
+        var api = window.jQuery(table).DataTable(Object.assign({}, defaults, options || {}));
+        polishDataTableControls(table);
+        return api;
     };
 
     window.formatRupiah = function (value) {

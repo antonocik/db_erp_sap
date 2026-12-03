@@ -24,10 +24,11 @@ unset($_SESSION['login_username']);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Masuk &middot; <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="assets/css/style.css" rel="stylesheet">
+    <link href="assets/css/style.css?v=<?= (int) @filemtime(__DIR__ . '/assets/css/style.css') ?>" rel="stylesheet">
 </head>
 <body>
 <div class="auth-page">
@@ -40,8 +41,9 @@ unset($_SESSION['login_username']);
                     <small><?= APP_SUBTITLE ?></small>
                 </div>
             </div>
-            <h2>Kelola persediaan, pembelian, dan penjualan dalam satu sistem.</h2>
-            <p class="mt-3">Pantau pergerakan stok secara real-time, terbitkan invoice, dan ketahui laba usaha dari satu dashboard.</p>
+            <div class="auth-eyebrow"><i class="bi bi-shield-check"></i> Platform operasional internal</div>
+            <h2>Kendali penuh atas persediaan, pembelian, dan penjualan.</h2>
+            <p>Pantau pergerakan stok secara real-time, terbitkan invoice, dan ketahui laba usaha dari satu dashboard.</p>
 
             <div class="auth-features">
                 <div class="auth-feature"><i class="bi bi-check-circle"></i><span>Kartu stok otomatis dari setiap transaksi PO &amp; SO.</span></div>
@@ -55,8 +57,9 @@ unset($_SESSION['login_username']);
     <section class="auth-panel">
         <div class="auth-card">
             <div class="brand-mark"><i class="bi bi-boxes"></i></div>
-            <h4 class="mb-1">Masuk ke akun Anda</h4>
-            <p class="text-muted-2 mb-4" style="font-size:13px">Gunakan kredensial yang diberikan administrator.</p>
+            <div class="auth-kicker">Akses sistem</div>
+            <h4>Masuk ke akun Anda</h4>
+            <p class="text-muted-2 mb-4" style="font-size:12.5px">Gunakan kredensial yang diberikan administrator.</p>
 
             <?php if ($flash): ?>
                 <div class="alert alert-<?= e($flash['type']) ?> d-flex align-items-start gap-2" role="alert">
