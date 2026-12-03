@@ -1,0 +1,239 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/config/config.php';
+require_login();
+
+$totalProduk = (int) $pdo->query('SELECT COUNT(*) FROM produk')->fetchColumn();
+$nilaiStok   = (float) $pdo->query('SELECT COALESCE(SUM(stok * harga_beli), 0) FROM produk')->fetchColumn();
+$poDraft     = (int) $pdo->query("SELECT COUNT(*) FROM pembelian WHERE status = 'Draft'")->fetchColumn();
+$soDraft     = (int) $pdo->query("SELECT COUNT(*) FROM penjualan WHERE status = 'Draft'")->fetchColumn();
+$omzetBulan  = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total), 0) FROM penjualan
+     WHERE status = 'Delivered' AND DATE(delivered_at) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+)->fetchColumn();
+
+$mutasiTerakhir = $pdo->query(
+    'SELECT m.*, p.kode, p.nama, p.satuan
+     FROM mutasi_stok m
+     JOIN produk p ON p.id = m.produk_id
+     ORDER BY m.tanggal DESC, m.id DESC
+     LIMIT 8'
+)->fetchAll();
+
+$stokMenipis = $pdo->query(
+    'SELECT * FROM produk WHERE stok <= 10 ORDER BY stok ASC, nama ASC LIMIT 5'
+)->fetchAll();
+
+$poTerbaru = $pdo->query(
+    'SELECT p.*, m.nama AS supplier_nama
+     FROM pembelian p
+     JOIN mitra m ON m.id = p.supplier_id
+     ORDER BY p.id DESC LIMIT 5'
+)->fetchAll();
+
+$soTerbaru = $pdo->query(
+    'SELECT p.*, m.nama AS customer_nama
+     FROM penjualan p
+     JOIN mitra m ON m.id = p.customer_id
+     ORDER BY p.id DESC LIMIT 5'
+)->fetchAll();
+
+$page_title = 'Dashboard';
+$active     = 'dashboard';
+
+require __DIR__ . '/header.php';
+?>
+
+<div class="page-heading">
+    <div>
+        <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Beranda</div>
+        <h1>Halo, <?= e(auth_user()["nama"]) ?> <i class="bi bi-emoji-smile text-warning"></i></h1>
+        <p>Ringkasan operasional <?= APP_COMPANY ?> hari ini.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <?php if (has_role('Admin', 'Staff Purchasing')): ?>
+            <a href="pembelian.php?mode=create" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1"></i> Buat PO
+            </a>
+        <?php endif; ?>
+        <?php if (has_role('Admin', 'Staff Sales')): ?>
+            <a href="penjualan.php?mode=create" class="btn btn-soft">
+                <i class="bi bi-plus-lg me-1"></i> Buat SO
+            </a>
+        <?php endif; ?>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-icon blue"><i class="bi bi-box-seam"></i></div>
+            <div>
+                <div class="stat-label">Total Produk</div>
+                <div class="stat-value"><?= number_format($totalProduk, 0, ',', '.') ?></div>
+                <div class="stat-hint">Item material terdaftar</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-icon green"><i class="bi bi-cash-coin"></i></div>
+            <div>
+                <div class="stat-label">Nilai Persediaan</div>
+                <div class="stat-value"><?= rupiah($nilaiStok) ?></div>
+                <div class="stat-hint">Harga beli &times; stok</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-icon amber"><i class="bi bi-cart-plus"></i></div>
+            <div>
+                <div class="stat-label">PO Menunggu</div>
+                <div class="stat-value"><?= number_format($poDraft, 0, ',', '.') ?></div>
+                <div class="stat-hint">Belum diterima barangnya</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-icon violet"><i class="bi bi-receipt"></i></div>
+            <div>
+                <div class="stat-label">Omzet Bulan Ini</div>
+                <div class="stat-value"><?= rupiah($omzetBulan) ?></div>
+                <div class="stat-hint"><?= number_format($soDraft, 0, ',', '.') ?> SO belum diproses</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-header">
+                <h6><i class="bi bi-arrow-left-right me-1 text-primary"></i> Mutasi Stok Terakhir</h6>
+                <a href="kartu_stok.php" class="ms-auto btn btn-sm btn-light border">Lihat semua</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead>
+                        <tr>
+                            <th>Waktu</th>
+                            <th>Produk</th>
+                            <th>Referensi</th>
+                            <th class="text-end">Masuk</th>
+                            <th class="text-end">Keluar</th>
+                            <th class="text-end">Stok</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (!$mutasiTerakhir): ?>
+                            <tr><td colspan="6" class="text-center text-muted py-4">Belum ada mutasi stok.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($mutasiTerakhir as $m): ?>
+                            <tr>
+                                <td class="text-muted" style="font-size:12px"><?= e(datetime_id($m['tanggal'])) ?></td>
+                                <td>
+                                    <div class="cell-title"><?= e($m['nama']) ?></div>
+                                    <div class="cell-sub mono"><?= e($m['kode']) ?></div>
+                                </td>
+                                <td><span class="mono"><?= e($m['ref_no'] ?: '-') ?></span></td>
+                                <td class="text-end money text-success"><?= (float) $m['qty_masuk'] > 0 ? '+' . format_qty($m['qty_masuk']) : '-' ?></td>
+                                <td class="text-end money text-danger"><?= (float) $m['qty_keluar'] > 0 ? '-' . format_qty($m['qty_keluar']) : '-' ?></td>
+                                <td class="text-end money fw-semibold"><?= format_qty($m['stok_akhir']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header">
+                <h6><i class="bi bi-exclamation-triangle me-1 text-warning"></i> Stok Menipis</h6>
+                <span class="ms-auto badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">&le; 10</span>
+            </div>
+            <div class="card-body pt-2">
+                <?php if (!$stokMenipis): ?>
+                    <div class="empty-state py-4">
+                        <i class="bi bi-check2-circle"></i>
+                        <div>Semua stok dalam kondisi aman.</div>
+                    </div>
+                <?php endif; ?>
+                <?php foreach ($stokMenipis as $p): ?>
+                    <div class="d-flex align-items-center justify-content-between py-2 border-bottom">
+                        <div>
+                            <div class="fw-semibold"><?= e($p['nama']) ?></div>
+                            <div class="cell-sub mono"><?= e($p['kode']) ?> &middot; <?= e($p['satuan']) ?></div>
+                        </div>
+                        <span class="badge rounded-pill <?= (float) $p['stok'] <= 0 ? 'bg-danger-subtle text-danger-emphasis border border-danger-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' ?>">
+                            <?= format_qty($p['stok']) ?>
+                        </span>
+                    </div>
+                <?php endforeach; ?>
+                <a href="produk.php" class="btn btn-light border w-100 mt-3">Kelola produk</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h6><i class="bi bi-cart-plus me-1 text-primary"></i> Purchase Order Terbaru</h6>
+                <a href="pembelian.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th>No. PO</th><th>Supplier</th><th>Status</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                        <?php if (!$poTerbaru): ?>
+                            <tr><td colspan="4" class="text-center text-muted py-4">Belum ada PO.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($poTerbaru as $po): ?>
+                            <tr>
+                                <td class="mono"><?= e($po['no_po']) ?></td>
+                                <td><?= e($po['supplier_nama']) ?></td>
+                                <td><?= status_badge($po['status']) ?></td>
+                                <td class="text-end money"><?= rupiah($po['total']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h6><i class="bi bi-receipt me-1 text-primary"></i> Sales Order Terbaru</h6>
+                <a href="penjualan.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th>No. SO</th><th>Customer</th><th>Status</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                        <?php if (!$soTerbaru): ?>
+                            <tr><td colspan="4" class="text-center text-muted py-4">Belum ada SO.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($soTerbaru as $so): ?>
+                            <tr>
+                                <td class="mono"><?= e($so['no_so']) ?></td>
+                                <td><?= e($so['customer_nama']) ?></td>
+                                <td><?= status_badge($so['status']) ?></td>
+                                <td class="text-end money"><?= rupiah($so['total']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php require __DIR__ . '/footer.php'; ?>

@@ -1,0 +1,86 @@
+/* =====================================================================
+   db_erp_sap - Skrip antarmuka bersama
+   ===================================================================== */
+(function () {
+    'use strict';
+
+    window.dtLang = {
+        search: 'Cari:',
+        searchPlaceholder: 'Ketik untuk mencari...',
+        lengthMenu: 'Tampilkan _MENU_ data',
+        info: 'Menampilkan _START_&ndash;_END_ dari _TOTAL_ data',
+        infoEmpty: 'Tidak ada data',
+        infoFiltered: '(difilter dari _MAX_ total data)',
+        zeroRecords: 'Data tidak ditemukan',
+        emptyTable: 'Belum ada data',
+        paginate: {
+            first: 'Awal',
+            last: 'Akhir',
+            next: 'Berikutnya',
+            previous: 'Sebelumnya'
+        }
+    };
+
+    window.initDataTable = function (selector, options) {
+        var table = typeof selector === 'string' ? document.querySelector(selector) : selector;
+        if (!table || !window.jQuery || !window.jQuery.fn.DataTable) {
+            return null;
+        }
+        if (window.jQuery.fn.DataTable.isDataTable(table)) {
+            return window.jQuery(table).DataTable();
+        }
+
+        var defaults = {
+            language: window.dtLang,
+            pageLength: 10,
+            lengthMenu: [5, 10, 25, 50, 100],
+            order: [],
+            columnDefs: [{ targets: 'no-sort', orderable: false }],
+            dom: '<"row align-items-center g-2 mb-3"<"col-sm-auto"l><"col-sm"f>>rt' +
+                 '<"row align-items-center mt-3"<"col-sm-auto"i><"col-sm-auto ms-auto"p>>'
+        };
+
+        return window.jQuery(table).DataTable(Object.assign({}, defaults, options || {}));
+    };
+
+    window.formatRupiah = function (value) {
+        var number = Number(value) || 0;
+        return 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(number);
+    };
+
+    window.formatQty = function (value) {
+        var number = Number(value) || 0;
+        return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(number);
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('table[data-datatable]').forEach(function (table) {
+            window.initDataTable(table);
+        });
+
+        var sidebar = document.getElementById('sidebar');
+        var overlay = document.getElementById('sidebarOverlay');
+        var toggle = document.getElementById('sidebarToggle');
+
+        function closeSidebar() {
+            if (sidebar) sidebar.classList.remove('show');
+            if (overlay) overlay.classList.remove('show');
+        }
+
+        if (toggle) {
+            toggle.addEventListener('click', function () {
+                if (sidebar) sidebar.classList.toggle('show');
+                if (overlay) overlay.classList.toggle('show');
+            });
+        }
+        if (overlay) overlay.addEventListener('click', closeSidebar);
+
+        document.querySelectorAll('.alert[data-auto-dismiss]').forEach(function (alert) {
+            window.setTimeout(function () {
+                if (window.bootstrap && window.bootstrap.Alert) {
+                    window.bootstrap.Alert.getOrCreateInstance(alert).close();
+                }
+            }, 6000);
+        });
+    });
+})();

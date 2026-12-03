@@ -1,0 +1,225 @@
+# db_erp_sap — Aplikasi ERP Persediaan
+
+Aplikasi ERP sederhana berbasis **PHP Native + PDO + MySQL/MariaDB + Bootstrap 5** untuk
+mengelola master produk, supplier/customer, pembelian (PO), penjualan (SO), kartu stok,
+jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di dalam
+**database transaction** (`beginTransaction` / `commit` / `rollBack`) agar konsisten.
+
+---
+
+## 1. Fitur
+
+| Modul | Fitur |
+| --- | --- |
+| Login & hak akses | Login, logout, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Master Produk | CRUD produk (SKU, nama, satuan PCS/KG/BOX, harga beli, harga jual, stok), tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
+| Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx) |
+| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → Completed, tombol **Terima Barang** menambah stok + mutasi + jurnal kas keluar |
+| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
+| Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk terbilang |
+| Kartu Stok | Riwayat mutasi masuk/keluar, filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
+| Jurnal Keuangan | Otomatis dari PO/SO selesai, entri manual, filter tanggal, export CSV, print PDF, sinkronisasi ulang |
+| Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
+| Manajemen User | CRUD user, atur role, aktif/nonaktif, proteksi Admin terakhir |
+
+---
+
+## 2. Kebutuhan Sistem
+
+- PHP **8.1+** (diuji pada PHP 8.4) dengan ekstensi `pdo_mysql` (aktif default di XAMPP/Laragon)
+- MySQL 5.7+ / MariaDB 10.3+
+- Browser modern
+- Koneksi internet untuk CDN Bootstrap, Bootstrap Icons, DataTables, jQuery, dan font Inter
+  (opsional: unduh aset tersebut ke `assets/` bila ingin sepenuhnya offline)
+
+Tidak memerlukan Composer maupun Node.js.
+
+---
+
+## 3. Struktur Folder
+
+```
+db_erp_sap/
+├── config/
+│   ├── config.php          # konstanta aplikasi, session, helper, auth, CSRF
+│   └── database.php        # koneksi PDO (ubah kredensial di sini)
+├── database/
+│   └── db_erp_sap.sql      # skema + data contoh
+├── assets/
+│   ├── css/style.css
+│   └── js/app.js
+├── header.php              # layout atas + sidebar
+├── sidebar.php             # menu (difilter sesuai role)
+├── footer.php              # penutup layout + library JS
+├── login.php / logout.php
+├── index.php               # dashboard
+├── produk.php
+├── mitra.php
+├── pembelian.php
+├── penjualan.php
+├── cetak_invoice.php
+├── kartu_stok.php
+├── jurnal_keuangan.php
+├── laporan_labarugi.php
+└── manajemen_user.php
+```
+
+---
+
+## 4. Instalasi di XAMPP (Windows)
+
+1. **Unduh & pasang XAMPP** dari <https://www.apachefriends.org>, lalu buka **XAMPP Control Panel**
+   dan klik **Start** pada **Apache** dan **MySQL**.
+2. **Salin folder aplikasi** ke `C:\xampp\htdocs\db_erp_sap`
+   (pastikan file `index.php` berada langsung di dalam folder tersebut).
+3. **Impor database**:
+   - Buka <http://localhost/phpmyadmin>
+   - Klik tab **Import** → **Choose File** → pilih `database/db_erp_sap.sql`
+   - Klik **Go**. File SQL sudah membuat database `db_erp_sap` beserta tabel dan data contoh.
+4. **Periksa koneksi** di `config/database.php`:
+   ```php
+   define('DB_HOST', '127.0.0.1');
+   define('DB_PORT', '3306');
+   define('DB_NAME', 'db_erp_sap');
+   define('DB_USER', 'root');
+   define('DB_PASS', '');   // XAMPP default: kosong
+   ```
+5. **Buka aplikasi**: <http://localhost/db_erp_sap/login.php>
+6. **Masuk dengan akun demo**:
+
+   | Username | Password | Role |
+   | --- | --- | --- |
+   | `admin` | `admin123` | Admin |
+   | `gudang` | `gudang123` | Staff Gudang |
+   | `purchasing` | `purchasing123` | Staff Purchasing |
+   | `sales` | `sales123` | Staff Sales |
+
+7. **Setelah berhasil masuk**, segera:
+   - Ganti semua password demo melalui menu **Manajemen User**.
+   - Sesuaikan identitas perusahaan pada `config/config.php`
+     (`APP_COMPANY`, `APP_COMPANY_ADDRESS`, `APP_COMPANY_PHONE`, `APP_COMPANY_EMAIL`).
+
+> Jika MySQL XAMPP memakai port lain (mis. 3307), ubah `DB_PORT` sesuai konfigurasi.
+
+---
+
+## 5. Instalasi di Laragon (Windows)
+
+1. **Pasang Laragon** dari <https://laragon.org>, buka aplikasi, klik **Start All**
+   (Apache/Nginx dan MySQL akan berjalan).
+2. **Salin folder aplikasi** ke `C:\laragon\www\db_erp_sap`.
+3. **Impor database**, pilih salah satu cara:
+   - **HeidiSQL**: klik kanan tray Laragon → **Database** → jalankan HeidiSQL →
+     **File → Run SQL file** → pilih `database/db_erp_sap.sql` → **Run**.
+   - **Terminal Laragon**: jalankan
+     ```bash
+     mysql -u root < C:\laragon\www\db_erp_sap\database\db_erp_sap.sql
+     ```
+4. **Periksa** `config/database.php` (default Laragon: user `root`, password kosong).
+5. **Buka** <http://db_erp_sap.test> (Laragon auto-virtualhost) atau
+   <http://localhost/db_erp_sap/login.php>.
+6. Login memakai akun demo pada tabel di atas, lalu ganti password.
+
+### Alternatif tanpa Apache (PHP built-in server)
+
+Dari folder aplikasi:
+
+```bash
+php -S localhost:8000
+```
+
+Buka <http://localhost:8000/login.php>. (Pastikan database sudah diimpor.)
+
+---
+
+## 6. Alur Penggunaan
+
+### a. Menyiapkan master data
+1. **Master Produk** → *Tambah Produk* → isi kode/SKU, nama, satuan, harga beli, harga jual, stok awal.
+   Stok awal otomatis tercatat sebagai mutasi **Saldo Awal**.
+2. **Supplier & Customer** → tambah supplier (tab Supplier) dan customer (tab Customer).
+   Kode dibuat otomatis bila dikosongkan.
+
+### b. Pembelian (Purchasing)
+1. **Pembelian (PO)** → *Buat PO* → pilih supplier, tanggal, lalu *Tambah Item* (bisa banyak baris).
+   Harga beli terisi otomatis dari master produk.
+2. Simpan → PO berstatus **Draft** (stok belum berubah).
+3. Pada daftar PO, klik **Terima Barang** → dalam satu transaksi:
+   stok bertambah, mutasi `pembelian` tercatat, status menjadi **Completed**,
+   dan jurnal **kas keluar** dibuat.
+4. PO yang sudah Completed tidak dapat dihapus/diterima ulang (menjaga konsistensi ledger).
+
+### c. Penjualan (Sales)
+1. **Penjualan (SO)** → *Buat SO* → pilih customer dan item.
+   Qty melebihi stok langsung ditandai merah dan tombol simpan dinonaktifkan;
+   server juga memvalidasi ulang saat penyimpanan dan pengiriman.
+2. Simpan → SO berstatus **Draft**.
+3. Klik **Proses & Kirim** → stok berkurang, mutasi `penjualan` tercatat, status **Delivered**,
+   nomor invoice dibuat, jurnal **kas masuk** tercatat, lalu diarahkan ke halaman invoice.
+4. Invoice dapat dibuka ulang dari ikon printer pada daftar SO.
+
+### d. Laporan
+- **Kartu Stok**: filter per produk/tanggal/jenis, lihat saldo berjalan dan ringkasan nilai persediaan.
+- **Jurnal Keuangan**: kas masuk/keluar otomatis + entri manual; filter tanggal, export CSV, print.
+- **Laporan Laba Rugi**: omzet − HPP = laba kotor; laba kotor + pendapatan lain − beban = laba bersih.
+
+---
+
+## 7. Matriks Hak Akses
+
+| Kemampuan | Admin | Staff Gudang | Staff Purchasing | Staff Sales |
+| --- | :-: | :-: | :-: | :-: |
+| Dashboard, Kartu Stok, lihat master | ✔ | ✔ | ✔ | ✔ |
+| Kelola produk | ✔ | – | ✔ | – |
+| Kelola supplier & customer | ✔ | – | ✔ | ✔ |
+| Buat Purchase Order | ✔ | – | ✔ | – |
+| Terima barang (PO) | ✔ | ✔ | – | – |
+| Buat Sales Order | ✔ | – | – | ✔ |
+| Proses & kirim (SO) | ✔ | ✔ | – | ✔ |
+| Jurnal, Laba Rugi, Manajemen User | ✔ | – | – | – |
+
+Menu dan tombol otomatis disembunyikan sesuai role; server tetap memeriksa hak akses pada
+setiap aksi POST.
+
+---
+
+## 8. Catatan Teknis & Keamanan
+
+- **Konsistensi stok**: `produk.stok` adalah saldo terkini; setiap perubahan (PO, SO, edit stok)
+  juga menulis baris `mutasi_stok` dengan `stok_akhir`. Semua langkah berada dalam satu transaksi
+  dan memakai `SELECT ... FOR UPDATE` untuk mencegah race condition.
+- **Edit stok manual** di Master Produk otomatis dicatat sebagai mutasi `adjustment`,
+  sehingga kartu stok tidak pernah selisih.
+- **HPP** disimpan sebagai snapshot harga beli pada `penjualan_detail.hpp` saat pengiriman,
+  sehingga laporan laba rugi tetap akurat meski harga produk berubah.
+- **CSRF token** wajib pada semua form POST; password disimpan dengan `password_hash()` (bcrypt).
+- **Jangan** memakai kredensial demo di server produksi. Untuk produksi, set kredensial lewat
+  environment variable `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, dan matikan
+  `display_errors`.
+- Nomor dokumen dibuat otomatis: `PO/YYYYMMDD/0001`, `SO/YYYYMMDD/0001`, `INV/YYYYMMDD/0001`.
+
+---
+
+## 9. Troubleshooting
+
+| Gejala | Penyebab & solusi |
+| --- | --- |
+| Halaman “Koneksi database gagal” | MySQL belum berjalan, database belum diimpor, atau kredensial di `config/database.php` salah |
+| `Access denied for user 'root'` | Password MySQL berbeda; sesuaikan `DB_PASS` |
+| `Unknown database 'db_erp_sap'` | Impor ulang `database/db_erp_sap.sql` |
+| Tabel tanpa gaya / pencarian tidak jalan | CDN diblokir; pastikan ada internet atau unduh library ke `assets/` |
+| Halaman blank | Aktifkan `display_errors=On` di `php.ini`, cek versi PHP ≥ 8.1 |
+| Port 3306 dipakai aplikasi lain | Ubah `DB_PORT` dan port MySQL di XAMPP/Laragon |
+| Tanggal bergeser | Zona waktu diset `Asia/Jakarta` di `config/config.php`; ubah bila perlu |
+
+---
+
+## 10. Reset Data Demo
+
+Untuk kembali ke kondisi awal (data contoh):
+
+```bash
+mysql -u root -p < database/db_erp_sap.sql
+```
+
+atau impor ulang file SQL melalui phpMyAdmin. **Perintah ini menghapus seluruh data yang ada.**
