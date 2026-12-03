@@ -15,30 +15,77 @@ DROP TABLE IF EXISTS jurnal_keuangan;
 DROP TABLE IF EXISTS mutasi_stok;
 DROP TABLE IF EXISTS penjualan_detail;
 DROP TABLE IF EXISTS penjualan;
+DROP TABLE IF EXISTS penerimaan_barang_detail;
+DROP TABLE IF EXISTS penerimaan_barang;
 DROP TABLE IF EXISTS pembelian_detail;
 DROP TABLE IF EXISTS pembelian;
 DROP TABLE IF EXISTS produk;
 DROP TABLE IF EXISTS mitra;
 DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS roles;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------------
--- 1. Pengguna & hak akses
+-- 1. Role / hak akses
 -- ---------------------------------------------------------------------
-CREATE TABLE users (
-    id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    nama          VARCHAR(100) NOT NULL,
-    username      VARCHAR(50)  NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
-    role          ENUM('Admin', 'Staff Gudang', 'Staff Purchasing', 'Staff Sales') NOT NULL DEFAULT 'Staff Gudang',
-    aktif         TINYINT(1) NOT NULL DEFAULT 1,
-    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_users_username (username)
+CREATE TABLE roles (
+    id          TINYINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kode        VARCHAR(30)  NOT NULL,
+    nama        VARCHAR(50)  NOT NULL,
+    deskripsi   VARCHAR(255) NULL,
+    permissions JSON NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_roles_kode (kode),
+    UNIQUE KEY uq_roles_nama (nama)
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 2. Master produk / material
+-- 2. Pengguna
+--    role_id adalah sumber data utama (FK ke roles). Kolom `role`
+--    diisi otomatis oleh trigger dari role_id agar kode lama yang
+--    membaca users.role tetap kompatibel tanpa duplikasi data manual.
+-- ---------------------------------------------------------------------
+CREATE TABLE users (
+    id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    role_id       TINYINT UNSIGNED NOT NULL,
+    role          VARCHAR(30) NOT NULL DEFAULT 'Unknown',
+    nama          VARCHAR(100) NOT NULL,
+    username      VARCHAR(50)  NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    aktif         TINYINT(1) NOT NULL DEFAULT 1,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_users_username (username),
+    KEY idx_users_role (role_id),
+    CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
+DROP TRIGGER IF EXISTS trg_users_role_bi;
+DROP TRIGGER IF EXISTS trg_users_role_bu;
+
+CREATE TRIGGER trg_users_role_bi BEFORE INSERT ON users
+FOR EACH ROW
+SET NEW.role = CASE NEW.role_id
+    WHEN 1 THEN 'Admin'
+    WHEN 2 THEN 'Staff Gudang'
+    WHEN 3 THEN 'Staff Purchasing'
+    WHEN 4 THEN 'Staff Sales'
+    ELSE 'Unknown'
+END;
+
+CREATE TRIGGER trg_users_role_bu BEFORE UPDATE ON users
+FOR EACH ROW
+SET NEW.role = CASE NEW.role_id
+    WHEN 1 THEN 'Admin'
+    WHEN 2 THEN 'Staff Gudang'
+    WHEN 3 THEN 'Staff Purchasing'
+    WHEN 4 THEN 'Staff Sales'
+    ELSE 'Unknown'
+END;
+
+-- ---------------------------------------------------------------------
+-- 3. Master produk / material
 -- ---------------------------------------------------------------------
 CREATE TABLE produk (
     id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -55,7 +102,7 @@ CREATE TABLE produk (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 3. Master mitra (supplier & customer dalam satu tabel)
+-- 4. Master mitra (supplier & customer dalam satu tabel)
 -- ---------------------------------------------------------------------
 CREATE TABLE mitra (
     id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -73,7 +120,7 @@ CREATE TABLE mitra (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 4. Transaksi pembelian (Purchase Order)
+-- 5. Transaksi pembelian (Purchase Order)
 -- ---------------------------------------------------------------------
 CREATE TABLE pembelian (
     id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -106,7 +153,40 @@ CREATE TABLE pembelian_detail (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 5. Transaksi penjualan (Sales Order)
+-- 6. Penerimaan barang / Goods Receipt
+--    Satu PO dapat memiliki satu atau lebih dokumen penerimaan.
+-- ---------------------------------------------------------------------
+CREATE TABLE penerimaan_barang (
+    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    no_gr        VARCHAR(40) NOT NULL,
+    pembelian_id INT UNSIGNED NOT NULL,
+    tanggal      DATE NOT NULL,
+    diterima_oleh INT UNSIGNED NULL,
+    total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    catatan      TEXT NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_gr_no (no_gr),
+    KEY idx_gr_pembelian (pembelian_id),
+    KEY idx_gr_tanggal (tanggal),
+    CONSTRAINT fk_gr_pembelian FOREIGN KEY (pembelian_id) REFERENCES pembelian (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_gr_user FOREIGN KEY (diterima_oleh) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE penerimaan_barang_detail (
+    id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    penerimaan_id INT UNSIGNED NOT NULL,
+    produk_id     INT UNSIGNED NOT NULL,
+    qty           DECIMAL(15, 2) NOT NULL,
+    harga         DECIMAL(15, 2) NOT NULL,
+    subtotal      DECIMAL(15, 2) NOT NULL,
+    KEY idx_grd_penerimaan (penerimaan_id),
+    KEY idx_grd_produk (produk_id),
+    CONSTRAINT fk_grd_penerimaan FOREIGN KEY (penerimaan_id) REFERENCES penerimaan_barang (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_grd_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
+-- ---------------------------------------------------------------------
+-- 7. Transaksi penjualan (Sales Order)
 -- ---------------------------------------------------------------------
 CREATE TABLE penjualan (
     id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -142,7 +222,7 @@ CREATE TABLE penjualan_detail (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 6. Kartu stok / mutasi persediaan
+-- 8. Kartu stok / mutasi persediaan
 -- ---------------------------------------------------------------------
 CREATE TABLE mutasi_stok (
     id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -162,7 +242,7 @@ CREATE TABLE mutasi_stok (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 7. Jurnal keuangan (arus kas)
+-- 9. Jurnal keuangan (arus kas)
 -- ---------------------------------------------------------------------
 CREATE TABLE jurnal_keuangan (
     id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -183,12 +263,18 @@ CREATE TABLE jurnal_keuangan (
 --  DATA CONTOH
 -- =====================================================================
 
+INSERT INTO roles (id, kode, nama, deskripsi, permissions) VALUES
+(1, 'admin',      'Admin',            'Akses penuh ke seluruh modul, jurnal, laporan, dan manajemen user.', '["*"]'),
+(2, 'gudang',     'Staff Gudang',     'Menerima barang PO, memproses pengiriman SO, dan melihat kartu stok.', '["inventory.read","inventory.receive","sales.deliver"]'),
+(3, 'purchasing', 'Staff Purchasing', 'Mengelola produk, supplier, dan membuat Purchase Order.', '["master.produk","master.supplier","purchasing.create","inventory.read"]'),
+(4, 'sales',      'Staff Sales',      'Mengelola customer dan membuat Sales Order.', '["master.customer","sales.create","inventory.read"]');
+
 -- Password asli: admin123 / gudang123 / purchasing123 / sales123
-INSERT INTO users (id, nama, username, password_hash, role, aktif) VALUES
-(1, 'Administrator',  'admin',      '$2y$12$UUqbuP6tu747abb.GCZ1P.YTm0dHynTz.j6wVB7QZ3nqtbEtFdpL2', 'Admin', 1),
-(2, 'Budi Santoso',   'gudang',     '$2y$12$3resovgMPspibkv0ELeFyeSlF9PK6OodFDA67ZuMiurMkfeyo/dAO', 'Staff Gudang', 1),
-(3, 'Rina Wulandari', 'purchasing', '$2y$12$tLBkRPnhA6B/bvvv5/L5ceyFQ/9rwgQ4jVxLF5PEttPllJIYUuSCy', 'Staff Purchasing', 1),
-(4, 'Andi Pratama',   'sales',      '$2y$12$c.rDO9azxwGKl9qgomtg4.2uD/Dh1GzNxiLZpHECWf9SVbrvoUMHC', 'Staff Sales', 1);
+INSERT INTO users (id, nama, username, password_hash, role_id, aktif) VALUES
+(1, 'Administrator',  'admin',      '$2y$12$UUqbuP6tu747abb.GCZ1P.YTm0dHynTz.j6wVB7QZ3nqtbEtFdpL2', 1, 1),
+(2, 'Budi Santoso',   'gudang',     '$2y$12$3resovgMPspibkv0ELeFyeSlF9PK6OodFDA67ZuMiurMkfeyo/dAO', 2, 1),
+(3, 'Rina Wulandari', 'purchasing', '$2y$12$tLBkRPnhA6B/bvvv5/L5ceyFQ/9rwgQ4jVxLF5PEttPllJIYUuSCy', 3, 1),
+(4, 'Andi Pratama',   'sales',      '$2y$12$c.rDO9azxwGKl9qgomtg4.2uD/Dh1GzNxiLZpHECWf9SVbrvoUMHC', 4, 1);
 
 INSERT INTO produk (id, kode, nama, satuan, harga_beli, harga_jual, stok) VALUES
 (1, 'SKU-001', 'Kertas A4 80 gsm',      'PCS', 45000,  55000,  120),
@@ -217,6 +303,7 @@ SET @po2_no  = CONCAT('PO/', DATE_FORMAT(DATE_SUB(@today, INTERVAL 1 DAY), '%Y%m
 SET @so_no   = CONCAT('SO/', DATE_FORMAT(@so_date, '%Y%m%d'), '/0001');
 SET @so2_no  = CONCAT('SO/', DATE_FORMAT(@so_date, '%Y%m%d'), '/0002');
 SET @inv_no  = CONCAT('INV/', DATE_FORMAT(@so_date, '%Y%m%d'), '/0001');
+SET @gr_no   = CONCAT('GR/', DATE_FORMAT(@po_date, '%Y%m%d'), '/0001');
 
 -- Saldo awal persediaan (30 hari lalu)
 INSERT INTO mutasi_stok (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir) VALUES
@@ -231,6 +318,14 @@ INSERT INTO pembelian (id, no_po, tanggal, supplier_id, status, total, catatan, 
 (1, @po_no, @po_date, 1, 'Completed', 8700000, 'Pembelian rutin kertas bulanan', 3, DATE_SUB(NOW(), INTERVAL 2 DAY));
 
 INSERT INTO pembelian_detail (pembelian_id, produk_id, qty, harga, subtotal) VALUES
+(1, 1, 100, 45000,  4500000),
+(1, 4, 20,  210000, 4200000);
+
+-- Dokumen penerimaan barang (Goods Receipt) untuk PO 1
+INSERT INTO penerimaan_barang (id, no_gr, pembelian_id, tanggal, diterima_oleh, total, catatan) VALUES
+(1, @gr_no, 1, @po_date, 2, 8700000, CONCAT('Penerimaan barang PO ', @po_no));
+
+INSERT INTO penerimaan_barang_detail (penerimaan_id, produk_id, qty, harga, subtotal) VALUES
 (1, 1, 100, 45000,  4500000),
 (1, 4, 20,  210000, 4200000);
 

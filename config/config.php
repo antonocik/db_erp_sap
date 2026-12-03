@@ -306,8 +306,9 @@ function require_role(string ...$roles): void
 function generate_document_no(PDO $pdo, string $table, string $column, string $prefix): string
 {
     $allowed = [
-        'pembelian' => ['no_po'],
-        'penjualan' => ['no_so', 'invoice_no'],
+        'pembelian'         => ['no_po'],
+        'penjualan'         => ['no_so', 'invoice_no'],
+        'penerimaan_barang' => ['no_gr'],
     ];
 
     if (!isset($allowed[$table]) || !in_array($column, $allowed[$table], true)) {

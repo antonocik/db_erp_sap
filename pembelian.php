@@ -190,12 +190,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('PO tidak memiliki item untuk diterima.');
                 }
 
+                $grTotal = 0.0;
+                foreach ($details as $detail) {
+                    $grTotal += (float) $detail['subtotal'];
+                }
+
+                $noGr = generate_document_no($pdo, 'penerimaan_barang', 'no_gr', 'GR');
+                $pdo->prepare(
+                    'INSERT INTO penerimaan_barang (no_gr, pembelian_id, tanggal, diterima_oleh, total, catatan)
+                     VALUES (?, ?, CURDATE(), ?, ?, ?)'
+                )->execute([
+                    $noGr,
+                    $id,
+                    (int) auth_user()['id'],
+                    $grTotal,
+                    'Penerimaan barang ' . $po['no_po'],
+                ]);
+                $grId = (int) $pdo->lastInsertId();
+
                 $lockProduk = $pdo->prepare('SELECT stok FROM produk WHERE id = ? FOR UPDATE');
                 $updateStok = $pdo->prepare('UPDATE produk SET stok = ?, harga_beli = ? WHERE id = ?');
                 $insertMutasi = $pdo->prepare(
                     "INSERT INTO mutasi_stok
                         (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
                      VALUES (NOW(), ?, 'pembelian', ?, ?, ?, ?, 0, ?)"
+                );
+                $insertGrDetail = $pdo->prepare(
+                    'INSERT INTO penerimaan_barang_detail (penerimaan_id, produk_id, qty, harga, subtotal)
+                     VALUES (?, ?, ?, ?, ?)'
                 );
 
                 foreach ($details as $detail) {
@@ -213,6 +235,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $detail['qty'],
                         $stokBaru,
                     ]);
+
+                    $insertGrDetail->execute([
+                        $grId,
+                        $detail['produk_id'],
+                        $detail['qty'],
+                        $detail['harga'],
+                        $detail['subtotal'],
+                    ]);
                 }
 
                 $pdo->prepare("UPDATE pembelian SET status = 'Completed', received_at = NOW() WHERE id = ?")
@@ -229,7 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
 
                 $pdo->commit();
-                set_flash('success', 'Barang untuk ' . $po['no_po'] . ' berhasil diterima. Stok produk telah diperbarui dan jurnal kas keluar tercatat.');
+                set_flash('success', 'Barang untuk ' . $po['no_po'] . ' berhasil diterima (dokumen ' . $noGr . '). Stok produk telah diperbarui dan jurnal kas keluar tercatat.');
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();

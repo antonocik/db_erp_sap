@@ -6,7 +6,7 @@ require_once __DIR__ . '/config/config.php';
 require_login();
 require_role('Admin');
 
-$roles = ['Admin', 'Staff Gudang', 'Staff Purchasing', 'Staff Sales'];
+$roles = $pdo->query('SELECT id, kode, nama, deskripsi FROM roles ORDER BY id')->fetchAll();
 
 function other_active_admins(PDO $pdo, int $excludeId): int
 {
@@ -26,9 +26,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id       = (int) post('id', 0);
             $nama     = trim((string) post('nama', ''));
             $username = strtolower(trim((string) post('username', '')));
-            $role     = (string) post('role', '');
+            $roleId   = (int) post('role_id', 0);
             $password = (string) post('password', '');
             $aktif    = post('aktif') === '1' ? 1 : 0;
+
+            $role = null;
+            foreach ($roles as $r) {
+                if ((int) $r['id'] === $roleId) {
+                    $role = $r;
+                    break;
+                }
+            }
 
             if ($nama === '' || $username === '') {
                 throw new RuntimeException('Nama dan username wajib diisi.');
@@ -36,9 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!preg_match('/^[a-z0-9._-]{3,50}$/', $username)) {
                 throw new RuntimeException('Username hanya boleh huruf kecil, angka, titik, garis bawah, atau strip (3–50 karakter).');
             }
-            if (!in_array($role, $roles, true)) {
+            if (!$role) {
                 throw new RuntimeException('Role tidak valid.');
             }
+            $roleName = (string) $role['nama'];
             if ($id === 0 && strlen($password) < 6) {
                 throw new RuntimeException('Password minimal 6 karakter untuk pengguna baru.');
             }
@@ -55,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($id === $selfId) {
-                if ($role !== 'Admin') {
+                if ($roleName !== 'Admin') {
                     throw new RuntimeException('Anda tidak dapat mengubah role akun sendiri.');
                 }
                 if ($aktif !== 1) {
@@ -70,14 +79,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $wasActiveAdmin = $existing && $existing['role'] === 'Admin' && (int) $existing['aktif'] === 1;
-            $willBeActiveAdmin = $role === 'Admin' && $aktif === 1;
+            $willBeActiveAdmin = $roleName === 'Admin' && $aktif === 1;
             if ($wasActiveAdmin && !$willBeActiveAdmin && other_active_admins($pdo, $id) === 0) {
                 throw new RuntimeException('Harus ada minimal satu Admin aktif. Ubah role pengguna lain terlebih dahulu.');
             }
 
             if ($id > 0) {
-                $sql = 'UPDATE users SET nama = ?, username = ?, role = ?, aktif = ?';
-                $params = [$nama, $username, $role, $aktif];
+                $sql = 'UPDATE users SET nama = ?, username = ?, role_id = ?, aktif = ?';
+                $params = [$nama, $username, $roleId, $aktif];
 
                 if ($password !== '') {
                     $sql .= ', password_hash = ?';
@@ -91,8 +100,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 set_flash('success', 'Data pengguna "' . $nama . '" berhasil diperbarui.');
             } else {
                 $pdo->prepare(
-                    'INSERT INTO users (nama, username, password_hash, role, aktif) VALUES (?, ?, ?, ?, ?)'
-                )->execute([$nama, $username, password_hash($password, PASSWORD_DEFAULT), $role, $aktif]);
+                    'INSERT INTO users (nama, username, password_hash, role_id, aktif) VALUES (?, ?, ?, ?, ?)'
+                )->execute([$nama, $username, password_hash($password, PASSWORD_DEFAULT), $roleId, $aktif]);
 
                 set_flash('success', 'Pengguna baru "' . $nama . '" berhasil ditambahkan.');
             }
@@ -149,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $users = $pdo->query(
     "SELECT * FROM users
-     ORDER BY FIELD(role, 'Admin', 'Staff Gudang', 'Staff Purchasing', 'Staff Sales'), nama ASC"
+     ORDER BY role_id ASC, nama ASC"
 )->fetchAll();
 
 $totalUser = count($users);
@@ -254,7 +263,7 @@ require __DIR__ . '/header.php';
                                             data-id="<?= (int) $u['id'] ?>"
                                             data-nama="<?= e($u['nama']) ?>"
                                             data-username="<?= e($u['username']) ?>"
-                                            data-role="<?= e($u['role']) ?>"
+                                            data-role-id="<?= (int) $u['role_id'] ?>"
                                             data-aktif="<?= (int) $u['aktif'] ?>">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
@@ -316,9 +325,9 @@ require __DIR__ . '/header.php';
                     </div>
                     <div class="col-md-6">
                         <label class="form-label required" for="userRole">Hak Akses (Role)</label>
-                        <select class="form-select" id="userRole" name="role" required>
+                        <select class="form-select" id="userRole" name="role_id" required>
                             <?php foreach ($roles as $r): ?>
-                                <option value="<?= e($r) ?>"><?= e($r) ?></option>
+                                <option value="<?= (int) $r['id'] ?>" data-deskripsi="<?= e($r['deskripsi']) ?>"><?= e($r['nama']) ?></option>
                             <?php endforeach; ?>
                         </select>
                         <div class="form-text" id="roleHint"></div>
@@ -362,18 +371,14 @@ $page_scripts = <<<'JS'
     var passwordHint = document.getElementById('passwordHint');
     var roleHint = document.getElementById('roleHint');
 
-    var roleDescriptions = {
-        'Admin': 'Akses penuh termasuk jurnal, laba rugi, dan manajemen user.',
-        'Staff Gudang': 'Menerima barang PO, memproses pengiriman SO, dan melihat kartu stok.',
-        'Staff Purchasing': 'Mengelola produk, supplier, dan membuat Purchase Order.',
-        'Staff Sales': 'Mengelola customer dan membuat Sales Order.'
-    };
+    var roleSelect = document.getElementById('userRole');
 
     function updateRoleHint() {
-        roleHint.textContent = roleDescriptions[document.getElementById('userRole').value] || '';
+        var option = roleSelect.selectedOptions[0];
+        roleHint.textContent = option ? (option.getAttribute('data-deskripsi') || '') : '';
     }
 
-    document.getElementById('userRole').addEventListener('change', updateRoleHint);
+    roleSelect.addEventListener('change', updateRoleHint);
 
     modal.addEventListener('show.bs.modal', function (event) {
         var trigger = event.relatedTarget;
@@ -392,7 +397,7 @@ $page_scripts = <<<'JS'
             document.getElementById('userId').value = trigger.getAttribute('data-id');
             document.getElementById('userNama').value = trigger.getAttribute('data-nama');
             document.getElementById('userUsername').value = trigger.getAttribute('data-username');
-            document.getElementById('userRole').value = trigger.getAttribute('data-role');
+            document.getElementById('userRole').value = trigger.getAttribute('data-role-id');
             document.getElementById('userAktif').checked = trigger.getAttribute('data-aktif') === '1';
             title.textContent = 'Edit Pengguna';
             btn.innerHTML = '<i class="bi bi-save me-1"></i> Simpan Perubahan';

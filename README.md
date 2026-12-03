@@ -11,10 +11,10 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 | Modul | Fitur |
 | --- | --- |
-| Login & hak akses | Login, logout, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Login & hak akses | Login, logout, tabel `roles` + permissions, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, nama, satuan PCS/KG/BOX, harga beli, harga jual, stok), tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx) |
-| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → Completed, tombol **Terima Barang** menambah stok + mutasi + jurnal kas keluar |
+| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → Completed, tombol **Terima Barang** membuat dokumen **Goods Receipt** (`penerimaan_barang`) + menambah stok + mutasi + jurnal kas keluar |
 | Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
 | Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk terbilang |
 | Kartu Stok | Riwayat mutasi masuk/keluar, filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
@@ -44,7 +44,12 @@ db_erp_sap/
 │   ├── config.php          # konstanta aplikasi, session, helper, auth, CSRF
 │   └── database.php        # koneksi PDO (ubah kredensial di sini)
 ├── database/
-│   └── db_erp_sap.sql      # skema + data contoh
+│   ├── db_erp_sap.sql      # skema + data contoh
+│   └── backups/            # tempat menyimpan dump cadangan
+├── docs/
+│   └── ERD.md              # relasi tabel & catatan desain
+├── storage/
+│   └── logs/               # log aplikasi (opsional)
 ├── assets/
 │   ├── css/style.css
 │   └── js/app.js
@@ -63,6 +68,17 @@ db_erp_sap/
 ├── laporan_labarugi.php
 └── manajemen_user.php
 ```
+
+### Skema database
+
+| Modul | Tabel |
+| --- | --- |
+| Master data | `roles`, `users`, `mitra` (supplier/customer), `produk` |
+| Purchasing | `pembelian`, `pembelian_detail`, `penerimaan_barang`, `penerimaan_barang_detail` |
+| Inventory | `mutasi_stok` + kolom `produk.stok` untuk saldo terkini |
+| Sales & finance | `penjualan`, `penjualan_detail`, `jurnal_keuangan` |
+
+Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
 
 ---
 
