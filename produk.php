@@ -104,9 +104,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare(
                 'SELECT
                     (SELECT COUNT(*) FROM pembelian_detail WHERE produk_id = ?) +
+                    (SELECT COUNT(*) FROM penerimaan_barang_detail WHERE produk_id = ?) +
                     (SELECT COUNT(*) FROM penjualan_detail WHERE produk_id = ?) AS total_ref'
             );
-            $stmt->execute([$id, $id]);
+            $stmt->execute([$id, $id, $id]);
             if ((int) $stmt->fetchColumn() > 0) {
                 throw new RuntimeException('Produk tidak dapat dihapus karena sudah dipakai pada transaksi pembelian/penjualan.');
             }
@@ -188,7 +189,7 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Stok Menipis</div>
                 <div class="stat-value"><?= number_format($stokMenipis, 0, ',', '.') ?></div>
-                <div class="stat-hint">Stok &le; 10 unit</div>
+                <div class="stat-hint">Stok &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit</div>
             </div>
         </div>
     </div>
@@ -208,7 +209,7 @@ require __DIR__ . '/includes/header.php';
                         <th>Satuan</th>
                         <th class="text-end">Harga Beli</th>
                         <th class="text-end">Harga Jual</th>
-                        <th class="text-end">Stok</th>
+                        <th class="text-end">Stok Saat Ini</th>
                         <th>Status</th>
                         <?php if ($canManage): ?><th class="text-end no-sort">Aksi</th><?php endif; ?>
                     </tr>
