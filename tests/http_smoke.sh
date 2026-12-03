@@ -46,6 +46,8 @@ declare -A PAGE_MARKERS=(
     [retur.php]="Retur"
     [jurnal_keuangan.php]="Jurnal Keuangan"
     [laporan_labarugi.php]="Laporan Laba Rugi"
+    [laporan_penjualan.php]="Laporan Penjualan &amp; Margin"
+    [laporan_aging.php]="Aging Piutang &amp; Utang"
     [laporan_ppn.php]="Laporan PPN"
     [pengaturan.php]="Pengaturan Sistem"
     [audit_log.php]="Audit Log"
@@ -73,6 +75,24 @@ for path in "${!PAGE_MARKERS[@]}"; do
     fi
     echo "PASS $path"
 done
+
+check_csv_export() {
+    local path="$1"
+    local marker="$2"
+
+    curl -fsS -b "$COOKIE_JAR" "$BASE_URL/$path" -o "$PAGE_BODY"
+    if ! grep -qF "$marker" "$PAGE_BODY"; then
+        echo "FAIL $path did not return CSV containing '$marker'"
+        exit 1
+    fi
+    echo "PASS $path"
+}
+
+check_csv_export "produk.php?export=csv" "kode,barcode,nama"
+check_csv_export "laporan_persediaan.php?export=csv" "NILAI PERSEDIAAN FIFO"
+check_csv_export "laporan_ppn.php?export=csv" "LAPORAN PPN"
+check_csv_export "laporan_penjualan.php?export=csv" "LAPORAN PENJUALAN"
+check_csv_export "laporan_aging.php?export=csv" "LAPORAN AGING"
 
 # Printable documents are discovered from the list pages so the check works with any seed data.
 check_print_document() {

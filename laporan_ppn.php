@@ -27,23 +27,29 @@ if ($dari > $sampai) {
 }
 
 $stmt = $pdo->prepare(
-    "SELECT p.id, p.no_so, p.invoice_no, p.tanggal, m.nama AS mitra_nama,
-            p.dpp, p.ppn_tarif, p.ppn_nominal, p.total
+    "SELECT p.id, p.no_so, p.invoice_no, p.tanggal, p.no_faktur_pajak, p.tanggal_faktur,
+            COALESCE(p.tanggal_faktur, DATE(p.delivered_at), p.tanggal) AS tanggal_pajak,
+            m.nama AS mitra_nama, p.dpp, p.ppn_tarif, p.ppn_nominal, p.total
      FROM penjualan p
      JOIN mitra m ON m.id = p.customer_id
-     WHERE p.status = 'Delivered' AND p.tanggal BETWEEN ? AND ? AND p.ppn_nominal > 0
-     ORDER BY p.tanggal ASC, p.id ASC"
+     WHERE p.status = 'Delivered'
+       AND COALESCE(p.tanggal_faktur, DATE(p.delivered_at), p.tanggal) BETWEEN ? AND ?
+       AND p.ppn_nominal > 0
+     ORDER BY tanggal_pajak ASC, p.id ASC"
 );
 $stmt->execute([$dari, $sampai]);
 $penjualan = $stmt->fetchAll();
 
 $stmt = $pdo->prepare(
-    "SELECT p.id, p.no_po, p.tanggal, m.nama AS mitra_nama,
-            p.dpp, p.ppn_tarif, p.ppn_nominal, p.total
+    "SELECT p.id, p.no_po, p.tanggal, p.no_faktur_pajak, p.tanggal_faktur,
+            COALESCE(p.tanggal_faktur, p.tanggal) AS tanggal_pajak,
+            m.nama AS mitra_nama, p.dpp, p.ppn_tarif, p.ppn_nominal, p.total
      FROM pembelian p
      JOIN mitra m ON m.id = p.supplier_id
-     WHERE p.status NOT IN ('Draft', 'Cancelled') AND p.tanggal BETWEEN ? AND ? AND p.ppn_nominal > 0
-     ORDER BY p.tanggal ASC, p.id ASC"
+     WHERE p.status NOT IN ('Draft', 'Cancelled')
+       AND COALESCE(p.tanggal_faktur, p.tanggal) BETWEEN ? AND ?
+       AND p.ppn_nominal > 0
+     ORDER BY tanggal_pajak ASC, p.id ASC"
 );
 $stmt->execute([$dari, $sampai]);
 $pembelian = $stmt->fetchAll();
@@ -87,6 +93,62 @@ $kurangBayar = $ppnKeluaran - $ppnMasukan;
 $dppKeluaran = $sum($penjualan, 'dpp') - $sum($returPenjualan, 'dpp');
 $dppMasukan  = $sum($pembelian, 'dpp') - $sum($returPembelian, 'dpp');
 
+if (query('export') === 'csv') {
+    $filename = 'ppn_' . str_replace('-', '', $dari) . '_' . str_replace('-', '', $sampai) . '.csv';
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+
+    $output = fopen('php://output', 'w');
+    fwrite($output, "\xEF\xBB\xBF");
+
+    fputcsv($output, ['LAPORAN PPN', APP_COMPANY]);
+    fputcsv($output, ['Periode', $dari . ' s/d ' . $sampai]);
+    fputcsv($output, []);
+    fputcsv($output, ['Ringkasan', 'DPP', 'PPN']);
+    fputcsv($output, ['PPN Keluaran', number_format($dppKeluaran, 2, '.', ''), number_format($ppnKeluaran, 2, '.', '')]);
+    fputcsv($output, ['PPN Masukan', number_format($dppMasukan, 2, '.', ''), number_format($ppnMasukan, 2, '.', '')]);
+    fputcsv($output, [$kurangBayar >= 0 ? 'PPN Kurang Bayar' : 'PPN Lebih Bayar', '', number_format(abs($kurangBayar), 2, '.', '')]);
+    fputcsv($output, []);
+    fputcsv($output, ['PPN KELUARAN (PENJUALAN)']);
+    fputcsv($output, ['Tanggal Pajak', 'No SO', 'Invoice', 'Faktur Pajak', 'Tanggal Faktur', 'Customer', 'DPP', 'Tarif', 'PPN', 'Total']);
+    foreach ($penjualan as $row) {
+        fputcsv($output, [
+            $row['tanggal_pajak'], $row['no_so'], $row['invoice_no'], $row['no_faktur_pajak'], $row['tanggal_faktur'],
+            $row['mitra_nama'], number_format((float) $row['dpp'], 2, '.', ''),
+            number_format((float) $row['ppn_tarif'], 2, '.', ''), number_format((float) $row['ppn_nominal'], 2, '.', ''),
+            number_format((float) $row['total'], 2, '.', ''),
+        ]);
+    }
+    fputcsv($output, []);
+    fputcsv($output, ['PPN MASUKAN (PEMBELIAN)']);
+    fputcsv($output, ['Tanggal Pajak', 'No PO', 'Faktur Pajak', 'Tanggal Faktur', 'Supplier', 'DPP', 'Tarif', 'PPN', 'Total']);
+    foreach ($pembelian as $row) {
+        fputcsv($output, [
+            $row['tanggal_pajak'], $row['no_po'], $row['no_faktur_pajak'], $row['tanggal_faktur'],
+            $row['mitra_nama'], number_format((float) $row['dpp'], 2, '.', ''),
+            number_format((float) $row['ppn_tarif'], 2, '.', ''), number_format((float) $row['ppn_nominal'], 2, '.', ''),
+            number_format((float) $row['total'], 2, '.', ''),
+        ]);
+    }
+    fputcsv($output, []);
+    fputcsv($output, ['RETUR PENJUALAN']);
+    fputcsv($output, ['Tanggal', 'No Retur', 'No SO', 'Customer', 'DPP', 'PPN']);
+    foreach ($returPenjualan as $row) {
+        fputcsv($output, [$row['tanggal'], $row['no_retur'], $row['no_so'], $row['mitra_nama'], number_format((float) $row['dpp'], 2, '.', ''), number_format((float) $row['ppn_nominal'], 2, '.', '')]);
+    }
+    fputcsv($output, []);
+    fputcsv($output, ['RETUR PEMBELIAN']);
+    fputcsv($output, ['Tanggal', 'No Retur', 'No PO', 'Supplier', 'DPP', 'PPN']);
+    foreach ($returPembelian as $row) {
+        fputcsv($output, [$row['tanggal'], $row['no_retur'], $row['no_po'], $row['mitra_nama'], number_format((float) $row['dpp'], 2, '.', ''), number_format((float) $row['ppn_nominal'], 2, '.', '')]);
+    }
+
+    fclose($output);
+    exit;
+}
+
 $page_title = 'Laporan PPN';
 $active     = 'laporan_ppn';
 
@@ -99,9 +161,14 @@ require __DIR__ . '/includes/header.php';
         <h1>Laporan PPN</h1>
         <p>Rekap PPN keluaran dari penjualan dan PPN masukan dari pembelian, sudah memperhitungkan retur selesai.</p>
     </div>
-    <button class="btn btn-light border" type="button" onclick="window.print()">
-        <i class="bi bi-printer me-1"></i> Print / PDF
-    </button>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-light border" type="button" onclick="window.print()">
+            <i class="bi bi-printer me-1"></i> Print / PDF
+        </button>
+        <a class="btn btn-light border" href="laporan_ppn.php?<?= e(http_build_query(['dari' => $dari, 'sampai' => $sampai, 'export' => 'csv'])) ?>">
+            <i class="bi bi-file-earmark-excel me-1"></i> Export CSV
+        </a>
+    </div>
 </div>
 
 <div class="card mb-3 no-print">
@@ -166,8 +233,9 @@ require __DIR__ . '/includes/header.php';
             <table class="table table-hover align-middle" data-datatable>
                 <thead>
                     <tr>
-                        <th>Tanggal</th>
+                        <th>Tanggal Pajak</th>
                         <th>Dokumen</th>
+                        <th>Faktur Pajak</th>
                         <th>Customer</th>
                         <th class="text-end">DPP</th>
                         <th class="text-end">Tarif</th>
@@ -177,14 +245,18 @@ require __DIR__ . '/includes/header.php';
                 </thead>
                 <tbody>
                     <?php if (!$penjualan): ?>
-                        <tr><td colspan="7" class="text-center text-muted py-4">Tidak ada PPN keluaran pada periode ini.</td></tr>
+                        <tr><td colspan="8" class="text-center text-muted py-4">Tidak ada PPN keluaran pada periode ini. Dokumen lama yang belum memiliki nilai PPN tidak ditampilkan.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($penjualan as $row): ?>
                         <tr>
-                            <td><?= e(tanggal_id($row['tanggal'])) ?></td>
+                            <td><?= e(tanggal_id($row['tanggal_pajak'])) ?></td>
                             <td>
                                 <div class="cell-title mono"><?= e($row['no_so']) ?></div>
                                 <div class="cell-sub mono"><?= e($row['invoice_no'] ?: '-') ?></div>
+                            </td>
+                            <td>
+                                <div class="mono"><?= e($row['no_faktur_pajak'] ?: '-') ?></div>
+                                <div class="cell-sub"><?= e($row['tanggal_faktur'] ? tanggal_id($row['tanggal_faktur']) : '-') ?></div>
                             </td>
                             <td><?= e($row['mitra_nama']) ?></td>
                             <td class="text-end money"><?= rupiah($row['dpp']) ?></td>
@@ -209,8 +281,9 @@ require __DIR__ . '/includes/header.php';
             <table class="table table-hover align-middle" data-datatable>
                 <thead>
                     <tr>
-                        <th>Tanggal</th>
+                        <th>Tanggal Pajak</th>
                         <th>Dokumen</th>
+                        <th>Faktur Pajak</th>
                         <th>Supplier</th>
                         <th class="text-end">DPP</th>
                         <th class="text-end">Tarif</th>
@@ -220,12 +293,16 @@ require __DIR__ . '/includes/header.php';
                 </thead>
                 <tbody>
                     <?php if (!$pembelian): ?>
-                        <tr><td colspan="7" class="text-center text-muted py-4">Tidak ada PPN masukan pada periode ini.</td></tr>
+                        <tr><td colspan="8" class="text-center text-muted py-4">Tidak ada PPN masukan pada periode ini. Dokumen lama yang belum memiliki nilai PPN tidak ditampilkan.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($pembelian as $row): ?>
                         <tr>
-                            <td><?= e(tanggal_id($row['tanggal'])) ?></td>
+                            <td><?= e(tanggal_id($row['tanggal_pajak'])) ?></td>
                             <td class="mono"><?= e($row['no_po']) ?></td>
+                            <td>
+                                <div class="mono"><?= e($row['no_faktur_pajak'] ?: '-') ?></div>
+                                <div class="cell-sub"><?= e($row['tanggal_faktur'] ? tanggal_id($row['tanggal_faktur']) : '-') ?></div>
+                            </td>
                             <td><?= e($row['mitra_nama']) ?></td>
                             <td class="text-end money"><?= rupiah($row['dpp']) ?></td>
                             <td class="text-end"><?= e((string) (float) $row['ppn_tarif']) ?>%</td>

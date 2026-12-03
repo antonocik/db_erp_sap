@@ -141,6 +141,16 @@ $isNew = query('baru') === '1';
                         <td class="muted pe-3 py-1">Status Bayar</td>
                         <td class="py-1 fw-semibold"><?= e($so['status_bayar'] ?? 'Belum Bayar') ?></td>
                     </tr>
+                    <?php if (!empty($so['no_faktur_pajak'])): ?>
+                        <tr>
+                            <td class="muted pe-3 py-1">No. Faktur Pajak</td>
+                            <td class="py-1 mono"><?= e($so['no_faktur_pajak']) ?></td>
+                        </tr>
+                        <tr>
+                            <td class="muted pe-3 py-1">Tanggal Faktur</td>
+                            <td class="py-1"><?= e($so['tanggal_faktur'] ? tanggal_id($so['tanggal_faktur']) : '-') ?></td>
+                        </tr>
+                    <?php endif; ?>
                 </table>
             </div>
         </div>
@@ -152,6 +162,7 @@ $isNew = query('baru') === '1';
                     <th>Deskripsi Produk</th>
                     <th class="num" style="width:90px">Qty</th>
                     <th class="num" style="width:120px">Harga</th>
+                    <th class="num" style="width:100px">Diskon</th>
                     <th class="num" style="width:130px">Jumlah</th>
                 </tr>
             </thead>
@@ -165,6 +176,7 @@ $isNew = query('baru') === '1';
                         </td>
                         <td class="num"><?= format_qty($d['qty']) ?> <?= e($d['satuan']) ?></td>
                         <td class="num"><?= rupiah($d['harga']) ?></td>
+                        <td class="num"><?= (float) ($d['diskon_nominal'] ?? 0) > 0 ? rupiah($d['diskon_nominal']) : '-' ?></td>
                         <td class="num fw-semibold"><?= rupiah($d['subtotal']) ?></td>
                     </tr>
                 <?php endforeach; ?>

@@ -7,6 +7,33 @@ require_login();
 
 $canManage = can('master.produk.manage');
 
+if (query('export') === 'csv') {
+    require_permission('master.produk.manage');
+
+    $filename = 'produk_' . date('Ymd') . '.csv';
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+
+    $output = fopen('php://output', 'w');
+    fwrite($output, "\xEF\xBB\xBF");
+    fputcsv($output, ['kode', 'barcode', 'nama', 'kategori', 'satuan', 'harga_beli', 'harga_jual', 'stok', 'stok_minimum', 'stok_maksimum', 'lokasi_rak', 'aktif']);
+    $export = $pdo->query('SELECT * FROM produk WHERE deleted_at IS NULL ORDER BY kode ASC');
+    foreach ($export as $row) {
+        fputcsv($output, [
+            $row['kode'], $row['barcode'], $row['nama'], $row['kategori'], $row['satuan'],
+            number_format((float) $row['harga_beli'], 2, '.', ''),
+            number_format((float) $row['harga_jual'], 2, '.', ''),
+            number_format((float) $row['stok'], 2, '.', ''),
+            number_format((float) $row['stok_minimum'], 2, '.', ''),
+            $row['stok_maksimum'] !== null ? number_format((float) $row['stok_maksimum'], 2, '.', '') : '',
+            $row['lokasi_rak'], (int) $row['aktif'],
+        ]);
+    }
+    fclose($output);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
@@ -150,6 +177,169 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 throw $e;
             }
+        } elseif ($action === 'import') {
+            $file = $_FILES['file'] ?? null;
+            if (!$file || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                throw new RuntimeException('Pilih file CSV yang akan diimpor.');
+            }
+            if ((int) $file['size'] > 2 * 1024 * 1024) {
+                throw new RuntimeException('Ukuran file maksimal 2 MB.');
+            }
+
+            $handle = fopen((string) $file['tmp_name'], 'r');
+            if ($handle === false) {
+                throw new RuntimeException('File CSV tidak dapat dibaca.');
+            }
+
+            $header = fgetcsv($handle);
+            if (!$header) {
+                fclose($handle);
+                throw new RuntimeException('File CSV kosong.');
+            }
+            $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
+            $map = array_map(static fn ($value): string => strtolower(trim((string) $value)), $header);
+            foreach (['kode', 'nama'] as $required) {
+                if (!in_array($required, $map, true)) {
+                    fclose($handle);
+                    throw new RuntimeException('Kolom wajib tidak ditemukan: ' . $required . '.');
+                }
+            }
+
+            $num = static function ($value): float {
+                $value = trim((string) $value);
+                if ($value === '') {
+                    return 0.0;
+                }
+                $value = str_replace(' ', '', $value);
+                if (strpos($value, ',') !== false) {
+                    $value = str_replace('.', '', $value);
+                    $value = str_replace(',', '.', $value);
+                }
+
+                return is_numeric($value) ? (float) $value : 0.0;
+            };
+
+            $created = 0;
+            $updated = 0;
+            $line = 1;
+            $pdo->beginTransaction();
+
+            try {
+                while (($row = fgetcsv($handle)) !== false) {
+                    $line++;
+                    if (count($row) === 1 && trim((string) $row[0]) === '') {
+                        continue;
+                    }
+
+                    $data = [];
+                    foreach ($map as $index => $key) {
+                        $data[$key] = trim((string) ($row[$index] ?? ''));
+                    }
+
+                    $kode = strtoupper($data['kode'] ?? '');
+                    $nama = $data['nama'] ?? '';
+                    if ($kode === '' || $nama === '') {
+                        throw new RuntimeException('Baris ' . $line . ': kode dan nama wajib diisi.');
+                    }
+
+                    $satuan = strtoupper($data['satuan'] ?? 'PCS');
+                    if (!in_array($satuan, ['PCS', 'KG', 'BOX'], true)) {
+                        throw new RuntimeException('Baris ' . $line . ': satuan harus PCS, KG, atau BOX.');
+                    }
+
+                    $hargaBeli = $num($data['harga_beli'] ?? 0);
+                    $hargaJual = $num($data['harga_jual'] ?? 0);
+                    $stok = $num($data['stok'] ?? 0);
+                    $stokMinimum = $num($data['stok_minimum'] ?? STOK_MINIMUM);
+                    $stokMaksimum = ($data['stok_maksimum'] ?? '') !== '' ? $num($data['stok_maksimum']) : null;
+                    if ($hargaBeli < 0 || $hargaJual < 0 || $stok < 0 || $stokMinimum < 0) {
+                        throw new RuntimeException('Baris ' . $line . ': nilai harga/stok tidak boleh negatif.');
+                    }
+                    if ($stokMaksimum !== null && $stokMaksimum < $stokMinimum) {
+                        throw new RuntimeException('Baris ' . $line . ': stok maksimum lebih kecil dari stok minimum.');
+                    }
+
+                    $barcode = $data['barcode'] ?? '';
+                    $kategori = $data['kategori'] ?? '';
+                    $lokasiRak = $data['lokasi_rak'] ?? '';
+                    $aktif = in_array(strtolower($data['aktif'] ?? '1'), ['1', 'aktif', 'ya', 'yes', 'true'], true) ? 1 : 0;
+
+                    $stmt = $pdo->prepare('SELECT * FROM produk WHERE kode = ? AND deleted_at IS NULL LIMIT 1');
+                    $stmt->execute([$kode]);
+                    $old = $stmt->fetch();
+
+                    if ($old) {
+                        $pdo->prepare(
+                            'UPDATE produk
+                             SET barcode = ?, nama = ?, kategori = ?, satuan = ?, harga_beli = ?, harga_jual = ?,
+                                 stok = ?, stok_minimum = ?, stok_maksimum = ?, lokasi_rak = ?, aktif = ?
+                             WHERE id = ?'
+                        )->execute([
+                            $barcode !== '' ? $barcode : null, $nama, $kategori !== '' ? $kategori : null,
+                            $satuan, $hargaBeli, $hargaJual, $stok, $stokMinimum, $stokMaksimum,
+                            $lokasiRak !== '' ? $lokasiRak : null, $aktif, (int) $old['id'],
+                        ]);
+
+                        $selisih = $stok - (float) $old['stok'];
+                        if (abs($selisih) > 0.0001) {
+                            $pdo->prepare(
+                                "INSERT INTO mutasi_stok
+                                    (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                                 VALUES (NOW(), ?, 'adjustment', NULL, 'IMPORT-CSV', ?, ?, ?, ?)"
+                            )->execute([
+                                (int) $old['id'],
+                                'Penyesuaian stok dari import CSV (dari ' . format_qty($old['stok']) . ' menjadi ' . format_qty($stok) . ')',
+                                $selisih > 0 ? $selisih : 0,
+                                $selisih < 0 ? abs($selisih) : 0,
+                                $stok,
+                            ]);
+                            if ($selisih > 0) {
+                                fifo_add_layer($pdo, (int) $old['id'], $selisih, $hargaBeli, 'adjustment', null, 'IMPORT-CSV');
+                            } else {
+                                fifo_consume($pdo, (int) $old['id'], abs($selisih));
+                            }
+                        }
+
+                        audit_log('update', 'master_produk', 'produk', (int) $old['id'], $old, ['kode' => $kode, 'nama' => $nama, 'stok' => $stok]);
+                        $updated++;
+                    } else {
+                        $pdo->prepare(
+                            'INSERT INTO produk
+                                (kode, barcode, nama, kategori, satuan, harga_beli, harga_jual, stok,
+                                 stok_minimum, stok_maksimum, lokasi_rak, aktif)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                        )->execute([
+                            $kode, $barcode !== '' ? $barcode : null, $nama, $kategori !== '' ? $kategori : null,
+                            $satuan, $hargaBeli, $hargaJual, $stok, $stokMinimum, $stokMaksimum,
+                            $lokasiRak !== '' ? $lokasiRak : null, $aktif,
+                        ]);
+                        $newId = (int) $pdo->lastInsertId();
+
+                        if ($stok > 0) {
+                            $pdo->prepare(
+                                "INSERT INTO mutasi_stok
+                                    (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                                 VALUES (NOW(), ?, 'opening', NULL, 'IMPORT-CSV', 'Saldo awal dari import CSV', ?, 0, ?)"
+                            )->execute([$newId, $stok, $stok]);
+                            fifo_add_layer($pdo, $newId, $stok, $hargaBeli, 'opening', null, 'IMPORT-CSV');
+                        }
+
+                        audit_log('create', 'master_produk', 'produk', $newId, null, ['kode' => $kode, 'nama' => $nama, 'stok' => $stok]);
+                        $created++;
+                    }
+                }
+
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                fclose($handle);
+                throw $e;
+            }
+            fclose($handle);
+
+            set_flash('success', 'Import selesai: ' . ($created + $updated) . ' baris (' . $created . ' baru, ' . $updated . ' diperbarui).');
         } elseif ($action === 'delete') {
             $id = (int) post('id', 0);
 
@@ -186,11 +376,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $produkList = $pdo->query('SELECT * FROM produk WHERE deleted_at IS NULL ORDER BY nama ASC')->fetchAll();
 
+$fifoValues = [];
+foreach ($pdo->query('SELECT produk_id, SUM(qty_sisa * harga_satuan) AS nilai FROM stok_layer GROUP BY produk_id')->fetchAll() as $row) {
+    $fifoValues[(int) $row['produk_id']] = (float) $row['nilai'];
+}
+
 $totalProduk = count($produkList);
 $nilaiStok   = 0.0;
 $stokMenipis = 0;
 foreach ($produkList as $p) {
-    $nilaiStok += (float) $p['stok'] * (float) $p['harga_beli'];
+    $nilaiStok += $fifoValues[(int) $p['id']] ?? 0.0;
     if ((float) $p['stok'] <= (float) ($p['stok_minimum'] ?? STOK_MINIMUM)) {
         $stokMenipis++;
     }
@@ -209,9 +404,17 @@ require __DIR__ . '/includes/header.php';
         <p>Kelola data material, harga, dan satuan yang dipakai pada transaksi pembelian &amp; penjualan.</p>
     </div>
     <?php if ($canManage): ?>
-        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalProduk" data-mode="add">
-            <i class="bi bi-plus-lg me-1"></i> Tambah Produk
-        </button>
+        <div class="d-flex gap-2 flex-wrap">
+            <a class="btn btn-light border" href="produk.php?export=csv">
+                <i class="bi bi-file-earmark-excel me-1"></i> Export CSV
+            </a>
+            <button class="btn btn-light border" type="button" data-bs-toggle="modal" data-bs-target="#modalImport">
+                <i class="bi bi-upload me-1"></i> Import CSV
+            </button>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalProduk" data-mode="add">
+                <i class="bi bi-plus-lg me-1"></i> Tambah Produk
+            </button>
+        </div>
     <?php endif; ?>
 </div>
 
@@ -232,7 +435,7 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Nilai Persediaan</div>
                 <div class="stat-value"><?= rupiah($nilaiStok) ?></div>
-                <div class="stat-hint">Berdasarkan harga beli</div>
+                <div class="stat-hint">Berdasarkan layer FIFO</div>
             </div>
         </div>
     </div>
@@ -437,6 +640,34 @@ require __DIR__ . '/includes/header.php';
                 <button type="submit" class="btn btn-primary" id="btnSimpanProduk">
                     <i class="bi bi-save me-1"></i> Simpan
                 </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="modalImport" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" enctype="multipart/form-data">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="import">
+            <div class="modal-header">
+                <h5 class="modal-title">Import Produk dari CSV</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label required" for="produkFile">File CSV</label>
+                    <input class="form-control" type="file" id="produkFile" name="file" accept=".csv,text/csv" required>
+                </div>
+                <div class="alert alert-light border mb-0" style="font-size:12.5px">
+                    <div class="fw-semibold mb-1">Format kolom</div>
+                    <div class="mono">kode, barcode, nama, kategori, satuan, harga_beli, harga_jual, stok, stok_minimum, stok_maksimum, lokasi_rak, aktif</div>
+                    <div class="mt-2 text-muted">Kode yang sudah ada akan diperbarui. Perubahan stok otomatis membuat penyesuaian layer FIFO. Maksimal 2 MB.</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-upload me-1"></i> Import</button>
             </div>
         </form>
     </div>

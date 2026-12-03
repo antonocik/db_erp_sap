@@ -26,7 +26,24 @@ $totalPembelianBulan = (float) $pdo->query(
 )->fetchColumn();
 
 $totalProduk = (int) $pdo->query('SELECT COUNT(*) FROM produk WHERE deleted_at IS NULL AND aktif = 1')->fetchColumn();
-$nilaiStok   = (float) $pdo->query('SELECT COALESCE(SUM(stok * harga_beli), 0) FROM produk WHERE deleted_at IS NULL AND aktif = 1')->fetchColumn();
+$nilaiStok   = (float) $pdo->query(
+    'SELECT COALESCE(SUM(l.qty_sisa * l.harga_satuan), 0)
+     FROM stok_layer l
+     JOIN produk p ON p.id = l.produk_id
+     WHERE p.deleted_at IS NULL AND p.aktif = 1'
+)->fetchColumn();
+
+$layerMismatch = (int) $pdo->query(
+    'SELECT COUNT(*)
+     FROM produk p
+     LEFT JOIN (
+        SELECT produk_id, SUM(qty_sisa) AS qty_layer
+        FROM stok_layer
+        GROUP BY produk_id
+     ) l ON l.produk_id = p.id
+     WHERE p.deleted_at IS NULL AND p.aktif = 1
+       AND ABS(p.stok - COALESCE(l.qty_layer, 0)) > 0.0001'
+)->fetchColumn();
 
 $stokMenipisCount = (int) $pdo->query(
     'SELECT COUNT(*) FROM produk WHERE deleted_at IS NULL AND aktif = 1 AND stok <= stok_minimum'
@@ -121,6 +138,17 @@ require __DIR__ . '/includes/header.php';
             <strong>Peringatan stok menipis.</strong>
             <?= number_format($stokMenipisCount, 0, ',', '.') ?> produk berada pada atau di bawah batas stok minimumnya.
             <a href="produk.php" class="alert-link">Kelola produk</a>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if ($layerMismatch > 0): ?>
+    <div class="alert alert-danger border-0 shadow-sm d-flex align-items-start gap-3" role="alert">
+        <i class="bi bi-exclamation-octagon-fill fs-5"></i>
+        <div class="flex-grow-1">
+            <strong>Layer FIFO tidak seimbang.</strong>
+            <?= number_format($layerMismatch, 0, ',', '.') ?> produk memiliki total qty layer yang berbeda dari stok sistem.
+            <a href="laporan_persediaan.php" class="alert-link">Periksa nilai persediaan</a>
         </div>
     </div>
 <?php endif; ?>

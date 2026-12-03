@@ -165,6 +165,16 @@ $ppnNominal = (float) ($doc['ppn_nominal'] ?? 0);
                             <td class="py-1 mono"><?= e($doc['invoice_no']) ?></td>
                         </tr>
                     <?php endif; ?>
+                    <?php if (!empty($doc['no_faktur_pajak'])): ?>
+                        <tr>
+                            <td class="muted pe-3 py-1">No. Faktur Pajak</td>
+                            <td class="py-1 mono"><?= e($doc['no_faktur_pajak']) ?></td>
+                        </tr>
+                        <tr>
+                            <td class="muted pe-3 py-1">Tanggal Faktur</td>
+                            <td class="py-1"><?= e($doc['tanggal_faktur'] ? tanggal_id($doc['tanggal_faktur']) : '-') ?></td>
+                        </tr>
+                    <?php endif; ?>
                     <tr>
                         <td class="muted pe-3 py-1">Dibuat oleh</td>
                         <td class="py-1"><?= e($doc['created_nama'] ?: '-') ?></td>
@@ -180,6 +190,7 @@ $ppnNominal = (float) ($doc['ppn_nominal'] ?? 0);
                     <th>Deskripsi Produk</th>
                     <th class="num" style="width:90px">Qty</th>
                     <th class="num" style="width:120px">Harga</th>
+                    <th class="num" style="width:100px">Diskon</th>
                     <th class="num" style="width:130px">Jumlah</th>
                 </tr>
             </thead>
@@ -193,6 +204,7 @@ $ppnNominal = (float) ($doc['ppn_nominal'] ?? 0);
                         </td>
                         <td class="num"><?= format_qty($d['qty']) ?> <?= e($d['satuan']) ?></td>
                         <td class="num"><?= rupiah($d['harga']) ?></td>
+                        <td class="num"><?= (float) ($d['diskon_nominal'] ?? 0) > 0 ? rupiah($d['diskon_nominal']) : '-' ?></td>
                         <td class="num fw-semibold"><?= rupiah($d['subtotal']) ?></td>
                     </tr>
                 <?php endforeach; ?>

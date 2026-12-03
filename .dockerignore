@@ -1,0 +1,7 @@
+.git
+.github
+storage/logs/*
+storage/backups/*
+tests
+docs/screenshots
+*.log

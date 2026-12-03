@@ -15,6 +15,13 @@ mysql -u root < database/db_erp_sap.sql
 # Run
 php -S 0.0.0.0:8000
 # open http://localhost:8000/login.php  (admin / admin123)
+
+# Docker (app + MySQL, schema auto-imported)
+docker compose up --build   # http://localhost:8080
+
+# Tests
+DB_USER=erp DB_PASS=erp123 php tests/run.php
+BASE_URL=http://127.0.0.1:12000 bash tests/http_smoke.sh
 ```
 
 ## Conventions
@@ -49,6 +56,12 @@ php -S 0.0.0.0:8000
   `SUM(stok_layer.qty_sisa)` must equal `produk.stok`; use `laporan_persediaan.php` to audit it.
 - PPN settings live in `pengaturan` (`ppn_aktif`, `ppn_tarif`, `ppn_dpp_faktor`). Documents store
   `dpp`, `ppn_tarif`, `ppn_nominal`; `total` is gross. Retur PPN is prorated from the source document.
+- Line discounts live in `pembelian_detail` / `penjualan_detail` (`diskon_persen`,
+  `diskon_nominal`). `harga` and `subtotal` are stored net after discount so FIFO, returns,
+  invoices, and margin reports use the same value without special cases.
+- Reports: `laporan_persediaan.php` (FIFO valuation, turnover, slow moving),
+  `laporan_penjualan.php` (margin per product/customer), `laporan_aging.php` (AR/AP buckets),
+  `laporan_ppn.php` (VAT recap), `laporan_labarugi.php` (gross/net P&L). All support CSV export.
 - Retur and opname adjust stock + ledger + journal + FIFO layers in one transaction.
 - Document numbers: `PO/`, `SO/`, `INV/`, `GR/`, `PAY/`, `RJ/`, `RB/`, `OPN/` + `YYYYMMDD/0001`
   via `generate_document_no()`; it retries until unique against the destination table.

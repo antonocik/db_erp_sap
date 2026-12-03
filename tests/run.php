@@ -194,6 +194,43 @@ check('FIFO consumes oldest layers first', function () use ($pdo): void {
     }
 });
 
+check('line discount columns exist', function () use ($pdo): void {
+    foreach (['pembelian_detail', 'penjualan_detail'] as $table) {
+        $columns = $pdo->query('DESCRIBE ' . $table)->fetchAll(PDO::FETCH_COLUMN);
+        assert_true(in_array('diskon_persen', $columns, true), $table . '.diskon_persen missing');
+        assert_true(in_array('diskon_nominal', $columns, true), $table . '.diskon_nominal missing');
+    }
+});
+
+check('aging and margin report queries run', function () use ($pdo): void {
+    $aging = $pdo->query(
+        "SELECT p.id FROM penjualan p
+         WHERE p.status = 'Delivered' AND p.total > p.total_dibayar
+         ORDER BY DATEDIFF(CURDATE(), COALESCE(p.jatuh_tempo, p.tanggal)) DESC LIMIT 1"
+    );
+    assert_true($aging !== false, 'aging query failed');
+
+    $margin = $pdo->query(
+        "SELECT pr.id, COALESCE(SUM(d.qty), 0) AS qty, COALESCE(SUM(d.subtotal), 0) AS omzet
+         FROM penjualan pn
+         JOIN penjualan_detail d ON d.penjualan_id = pn.id
+         JOIN produk pr ON pr.id = d.produk_id
+         WHERE pn.status = 'Delivered'
+         GROUP BY pr.id LIMIT 1"
+    );
+    assert_true($margin !== false, 'margin query failed');
+
+    $slow = $pdo->query(
+        "SELECT p.id FROM produk p
+         LEFT JOIN mutasi_stok m ON m.produk_id = p.id AND m.qty_keluar > 0
+         WHERE p.deleted_at IS NULL AND p.stok > 0
+         GROUP BY p.id
+         HAVING MAX(m.tanggal) IS NULL OR MAX(m.tanggal) < DATE_SUB(NOW(), INTERVAL 90 DAY)
+         LIMIT 1"
+    );
+    assert_true($slow !== false, 'slow-moving query failed');
+});
+
 check('FIFO preferred reference is consumed first', function () use ($pdo): void {
     $pdo->beginTransaction();
     try {

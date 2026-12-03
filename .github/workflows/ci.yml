@@ -2,12 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
   pull_request:
 
 jobs:
   test:
+    name: PHP ${{ matrix.php-version }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.0', '8.2', '8.4']
 
     services:
       mysql:
@@ -37,7 +41,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: ${{ matrix.php-version }}
           extensions: pdo_mysql, mbstring
           coverage: none
 

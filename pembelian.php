@@ -66,10 +66,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $catatan    = trim((string) post('catatan', ''));
             $items      = post('items', []);
             $ppnAktif   = post('ppn_aktif') === '1';
+            $noFaktur   = trim((string) post('no_faktur_pajak', ''));
+            $tanggalFaktur = trim((string) post('tanggal_faktur', ''));
 
             $parsedTanggal = DateTime::createFromFormat('Y-m-d', $tanggal);
             if (!$parsedTanggal || $parsedTanggal->format('Y-m-d') !== $tanggal) {
                 throw new RuntimeException('Tanggal PO tidak valid.');
+            }
+            if ($tanggalFaktur !== '') {
+                $parsedFaktur = DateTime::createFromFormat('Y-m-d', $tanggalFaktur);
+                if (!$parsedFaktur || $parsedFaktur->format('Y-m-d') !== $tanggalFaktur) {
+                    throw new RuntimeException('Tanggal faktur pajak tidak valid.');
+                }
             }
 
             $stmt = $pdo->prepare('SELECT id, nama, tipe, termin_hari FROM mitra WHERE id = ? AND deleted_at IS NULL');
@@ -92,6 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $produkId = (int) ($row['produk_id'] ?? 0);
                 $qty      = (float) ($row['qty'] ?? 0);
                 $harga    = (float) ($row['harga'] ?? 0);
+                $diskon   = (float) ($row['diskon'] ?? 0);
 
                 if ($produkId <= 0) {
                     continue;
@@ -102,14 +111,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($harga < 0) {
                     throw new RuntimeException('Harga item tidak boleh negatif.');
                 }
+                if ($diskon < 0 || $diskon > 100) {
+                    throw new RuntimeException('Diskon item harus antara 0 dan 100 persen.');
+                }
+
+                $gross = round($qty * $harga, 2);
+                $discNominal = round($gross * $diskon / 100, 2);
+                $net = round($gross - $discNominal, 2);
 
                 if (isset($clean[$produkId])) {
                     $old = $clean[$produkId];
                     $newQty = $old['qty'] + $qty;
-                    $clean[$produkId]['harga'] = round((($old['qty'] * $old['harga']) + ($qty * $harga)) / $newQty, 2);
-                    $clean[$produkId]['qty'] = $newQty;
+                    $newGross = $old['gross'] + $gross;
+                    $newDisc = $old['diskon_nominal'] + $discNominal;
+                    $newNet = $old['net'] + $net;
+                    $clean[$produkId] = [
+                        'produk_id' => $produkId,
+                        'qty' => $newQty,
+                        'harga' => $newQty > 0 ? round($newNet / $newQty, 2) : 0,
+                        'diskon_persen' => $newGross > 0 ? round($newDisc / $newGross * 100, 2) : 0,
+                        'diskon_nominal' => round($newDisc, 2),
+                        'subtotal' => round($newNet, 2),
+                        'gross' => $newGross,
+                        'net' => $newNet,
+                    ];
                 } else {
-                    $clean[$produkId] = ['produk_id' => $produkId, 'qty' => $qty, 'harga' => $harga];
+                    $clean[$produkId] = [
+                        'produk_id' => $produkId,
+                        'qty' => $qty,
+                        'harga' => $qty > 0 ? round($net / $qty, 2) : 0,
+                        'diskon_persen' => round($diskon, 2),
+                        'diskon_nominal' => $discNominal,
+                        'subtotal' => $net,
+                        'gross' => $gross,
+                        'net' => $net,
+                    ];
                 }
             }
 
@@ -134,24 +170,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->prepare(
                     "INSERT INTO pembelian
-                        (no_po, tanggal, jatuh_tempo, supplier_id, status, total, catatan, created_by)
-                     VALUES (?, ?, ?, ?, 'Draft', 0, ?, ?)"
+                        (no_po, tanggal, jatuh_tempo, supplier_id, status, total,
+                         no_faktur_pajak, tanggal_faktur, catatan, created_by)
+                     VALUES (?, ?, ?, ?, 'Draft', 0, ?, ?, ?, ?)"
                 )->execute([
                     $noPo, $tanggal, $jatuhTempo, $supplierId,
+                    $noFaktur !== '' ? $noFaktur : null,
+                    $tanggalFaktur !== '' ? $tanggalFaktur : null,
                     $catatan !== '' ? $catatan : null, (int) auth_user()['id'],
                 ]);
 
                 $poId = (int) $pdo->lastInsertId();
 
                 $insertDetail = $pdo->prepare(
-                    'INSERT INTO pembelian_detail (pembelian_id, produk_id, qty, harga, subtotal) VALUES (?, ?, ?, ?, ?)'
+                    'INSERT INTO pembelian_detail
+                        (pembelian_id, produk_id, qty, harga, diskon_persen, diskon_nominal, subtotal)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)'
                 );
 
                 $dpp = 0.0;
                 foreach ($clean as $row) {
-                    $subtotal = round($row['qty'] * $row['harga'], 2);
+                    $subtotal = round((float) $row['subtotal'], 2);
                     $dpp += $subtotal;
-                    $insertDetail->execute([$poId, $row['produk_id'], $row['qty'], $row['harga'], $subtotal]);
+                    $insertDetail->execute([
+                        $poId, $row['produk_id'], $row['qty'], $row['harga'],
+                        $row['diskon_persen'], $row['diskon_nominal'], $subtotal,
+                    ]);
                 }
                 $dpp = round($dpp, 2);
 
@@ -238,7 +282,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $received[$produkId] = [
                             'produk_id' => $produkId,
                             'qty'       => $qty,
-                            'harga'     => (float) $detail['harga'],
+                            'harga'     => (float) $detail['qty'] > 0
+                                ? round((float) $detail['subtotal'] / (float) $detail['qty'], 4)
+                                : (float) $detail['harga'],
                             'nama'      => $detail['produk_nama'],
                         ];
                     }
@@ -486,6 +532,15 @@ if (query('mode') === 'create') {
                         <input type="text" class="form-control" id="catatanPO" name="catatan"
                                placeholder="Opsional" maxlength="255">
                     </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="noFakturPajak">No. Faktur Pajak</label>
+                        <input type="text" class="form-control" id="noFakturPajak" name="no_faktur_pajak"
+                               placeholder="Opsional" maxlength="40">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="tanggalFaktur">Tanggal Faktur</label>
+                        <input type="date" class="form-control" id="tanggalFaktur" name="tanggal_faktur">
+                    </div>
                 </div>
             </div>
         </div>
@@ -506,6 +561,7 @@ if (query('mode') === 'create') {
                                 <th style="min-width:280px">Produk</th>
                                 <th style="width:130px">Qty</th>
                                 <th style="width:180px">Harga Beli</th>
+                                <th style="width:100px">Diskon %</th>
                                 <th style="width:160px" class="text-end">Subtotal</th>
                                 <th style="width:60px"></th>
                             </tr>
@@ -562,7 +618,8 @@ if (query('mode') === 'create') {
             var select = tr.querySelector('.produk-select');
             var qty = parseFloat(tr.querySelector('.qty-input').value) || 0;
             var harga = parseFloat(tr.querySelector('.harga-input').value) || 0;
-            var subtotal = qty * harga;
+            var diskon = parseFloat(tr.querySelector('.diskon-input').value) || 0;
+            var subtotal = qty * harga * (1 - Math.min(Math.max(diskon, 0), 100) / 100);
             tr.querySelector('.subtotal-cell').textContent = window.formatRupiah(subtotal);
             if (select && select.value) {
                 total += subtotal;
@@ -597,6 +654,7 @@ if (query('mode') === 'create') {
             '</td>' +
             '<td><input type="number" name="items[' + idx + '][qty]" class="form-control form-control-sm qty-input" min="0.01" step="0.01" value="1" required></td>' +
             '<td><input type="number" name="items[' + idx + '][harga]" class="form-control form-control-sm harga-input" min="0" step="0.01" value="0" required></td>' +
+            '<td><input type="number" name="items[' + idx + '][diskon]" class="form-control form-control-sm diskon-input" min="0" max="100" step="0.01" value="0"></td>' +
             '<td class="text-end money subtotal-cell">Rp 0</td>' +
             '<td class="text-end"><button type="button" class="btn btn-sm btn-light border text-danger remove-row" title="Hapus baris"><i class="bi bi-x-lg"></i></button></td>';
 
@@ -624,7 +682,7 @@ if (query('mode') === 'create') {
     });
 
     rows.addEventListener('input', function (event) {
-        if (event.target.classList.contains('qty-input') || event.target.classList.contains('harga-input')) {
+        if (event.target.classList.contains('qty-input') || event.target.classList.contains('harga-input') || event.target.classList.contains('diskon-input')) {
             recalc();
         }
     });
@@ -637,6 +695,7 @@ if (query('mode') === 'create') {
             tr.querySelector('.produk-select').value = '';
             tr.querySelector('.qty-input').value = 1;
             tr.querySelector('.harga-input').value = 0;
+            tr.querySelector('.diskon-input').value = 0;
             tr.querySelector('.row-info').textContent = 'Stok saat ini: -';
             recalc();
         } else {
@@ -965,6 +1024,7 @@ $page_scripts = <<<'JS'
                         '<div class="col-md-3"><div class="text-muted" style="font-size:11px">TANGGAL</div><div class="fw-semibold">' + escapeHtml(po.tanggal) + '</div></div>' +
                         '<div class="col-md-3"><div class="text-muted" style="font-size:11px">STATUS</div>' + statusBadge(po.status) + '</div>' +
                     '</div>' +
+                    (po.no_faktur_pajak ? '<div class="alert alert-light border py-2" style="font-size:12.5px"><strong>Faktur Pajak:</strong> ' + escapeHtml(po.no_faktur_pajak) + (po.tanggal_faktur ? ' &middot; ' + escapeHtml(po.tanggal_faktur) : '') + '</div>' : '') +
                     (po.catatan ? '<div class="alert alert-light border py-2" style="font-size:12.5px"><strong>Catatan:</strong> ' + escapeHtml(po.catatan) + '</div>' : '') +
                     '<div class="table-responsive"><table class="table align-middle">' +
                         '<thead><tr><th>#</th><th>Produk</th><th class="text-end">Qty</th><th class="text-end">Harga</th><th class="text-end">Subtotal</th></tr></thead>' +

@@ -33,7 +33,9 @@ $menu = [
         ['key' => 'pembayaran_piutang', 'label' => 'Pembayaran Piutang', 'icon' => 'bi-cash-coin', 'href' => 'pembayaran.php?tipe=piutang', 'perm' => 'finance.payment.customer'],
         ['key' => 'pembayaran_utang', 'label' => 'Pembayaran Utang', 'icon' => 'bi-wallet2', 'href' => 'pembayaran.php?tipe=utang', 'perm' => 'finance.payment.supplier'],
         ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'perm' => 'finance.read'],
+        ['key' => 'laporan_penjualan', 'label' => 'Laporan Penjualan', 'icon' => 'bi-graph-up', 'href' => 'laporan_penjualan.php', 'perm' => 'finance.read'],
         ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'perm' => 'finance.read'],
+        ['key' => 'laporan_aging', 'label' => 'Aging Piutang & Utang', 'icon' => 'bi-calendar3', 'href' => 'laporan_aging.php', 'perm' => 'finance.read'],
         ['key' => 'laporan_ppn', 'label' => 'Laporan PPN', 'icon' => 'bi-percent', 'href' => 'laporan_ppn.php', 'perm' => 'finance.read'],
     ],
     'Administrasi' => [

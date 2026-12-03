@@ -29,17 +29,21 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 | Modul | Fitur |
 | --- | --- |
 | Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, halaman **Profil & Keamanan** untuk ganti password mandiri, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
-| Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
+| Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok, serta **import/export CSV** dengan penyesuaian layer FIFO |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
-| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar, serta **cetak PO** siap print / PDF |
-| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice, serta **cetak SO** siap print / PDF |
-| Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk status bayar, jatuh tempo, sisa tagihan, dan terbilang |
+| Pembelian (PO) | Buat PO multi-item dinamis dengan **diskon per baris**, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar, serta **cetak PO** siap print / PDF |
+| Penjualan (SO) | Buat SO multi-item dengan **diskon per baris**, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice, serta **cetak SO** siap print / PDF |
+| Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk diskon baris, status bayar, jatuh tempo, sisa tagihan, dan terbilang |
 | Pembayaran | Catat pembayaran piutang customer / utang supplier secara penuh atau bertahap; status bayar dan total dibayar diperbarui otomatis + jurnal kas |
 | Retur | Retur penjualan dan retur pembelian dengan sumber SO/PO, penyesuaian stok otomatis, dan jurnal kas |
 | Stock Opname | Sesi hitung fisik per produk, simpan hasil, dan selesaikan untuk menyesuaikan stok + mutasi `opname` |
 | Kartu Stok | Riwayat mutasi masuk/keluar dari pembelian, penjualan, retur, dan opname; filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
 | Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |
-| Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
+| Laba Rugi | Omzet bruto dan neto setelah retur, HPP FIFO, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
+| Nilai Persediaan | Valuasi FIFO per produk, audit konsistensi layer vs stok, perputaran 90 hari, daftar slow moving, export CSV, print PDF |
+| Penjualan & Margin | Omzet neto, HPP FIFO, laba, dan margin per produk serta per customer setelah retur; export CSV, print PDF |
+| Aging Piutang & Utang | Bucket jatuh tempo (belum jatuh tempo, 1-30, 31-60, 61-90, >90 hari), total piutang/utang, export CSV, print PDF |
+| PPN | Rekap PPN keluaran/masukan dengan faktur pajak, retur, kurang/lebih bayar; export CSV, print PDF |
 | Manajemen User | CRUD user, atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
 
@@ -264,7 +268,33 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 
 ---
 
-## 7. Migrasi Database untuk Instalasi Lama
+## 7. Menjalankan dengan Docker
+
+Cara tercepat untuk menyalankan aplikasi beserta MySQL tanpa memasang PHP/MySQL di host:
+
+```bash
+docker compose up --build
+```
+
+Buka `http://localhost:8080/login.php` lalu login dengan `admin` / `admin123`.
+Skema dan data demo diimpor otomatis dari `database/db_erp_sap.sql` saat volume database
+pertama kali dibuat. Port MySQL dipetakan ke `3307` agar tidak bentrok dengan MySQL lokal.
+
+Hentikan stack:
+
+```bash
+docker compose down
+```
+
+Hapus volume database (semua data hilang):
+
+```bash
+docker compose down -v
+```
+
+---
+
+## 8. Migrasi Database untuk Instalasi Lama
 
 Jika database sudah pernah diimpor sebelum modul pembayaran/retur/opname ditambahkan:
 
@@ -281,7 +311,7 @@ versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
 
 ---
 
-## 8. Alur Penggunaan
+## 9. Alur Penggunaan
 
 ### a. Menyiapkan master data
 1. **Master Produk** → *Tambah Produk* → isi kode/SKU, nama, satuan, harga beli, harga jual, stok awal.
@@ -331,7 +361,7 @@ versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
 
 ---
 
-## 9. Matriks Hak Akses
+## 10. Matriks Hak Akses
 
 | Kemampuan | Admin | Staff Gudang | Staff Purchasing | Staff Sales |
 | --- | :-: | :-: | :-: | :-: |
@@ -355,7 +385,7 @@ setiap aksi POST. Admin dapat mengubah daftar izin role lain melalui
 
 ---
 
-## 10. Catatan Teknis & Keamanan
+## 11. Catatan Teknis & Keamanan
 
 - **Konsistensi stok**: `produk.stok` adalah saldo terkini; setiap perubahan (PO, SO, edit stok)
   juga menulis baris `mutasi_stok` dengan `stok_akhir`. Semua langkah berada dalam satu transaksi
@@ -429,7 +459,7 @@ BASE_URL=http://127.0.0.1:8080 bash tests/http_smoke.sh
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
@@ -443,7 +473,7 @@ BASE_URL=http://127.0.0.1:8080 bash tests/http_smoke.sh
 
 ---
 
-## 12. Reset Data Demo
+## 13. Reset Data Demo
 
 Untuk kembali ke kondisi awal (data contoh):
 
@@ -455,7 +485,7 @@ atau impor ulang file SQL melalui phpMyAdmin. **Perintah ini menghapus seluruh d
 
 ---
 
-## 13. Lisensi
+## 14. Lisensi
 
 Proyek ini dilisensikan di bawah **MIT License**. Teks lengkap tersedia di
 [`LICENSE`](LICENSE).

@@ -161,6 +161,8 @@ CREATE TABLE pembelian (
     dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
     ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
     ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    no_faktur_pajak VARCHAR(40) NULL,
+    tanggal_faktur  DATE NULL,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
     catatan      TEXT NULL,
     created_by   INT UNSIGNED NULL,
@@ -183,6 +185,8 @@ CREATE TABLE pembelian_detail (
     qty          DECIMAL(15, 2) NOT NULL,
     qty_diterima DECIMAL(15, 2) NOT NULL DEFAULT 0,
     harga        DECIMAL(15, 2) NOT NULL,
+    diskon_persen  DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    diskon_nominal DECIMAL(15, 2) NOT NULL DEFAULT 0,
     subtotal     DECIMAL(15, 2) NOT NULL,
     CONSTRAINT fk_pd_pembelian FOREIGN KEY (pembelian_id) REFERENCES pembelian (id) ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_pd_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT
@@ -237,6 +241,8 @@ CREATE TABLE penjualan (
     dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
     ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
     ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    no_faktur_pajak VARCHAR(40) NULL,
+    tanggal_faktur  DATE NULL,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
     catatan      TEXT NULL,
     created_by   INT UNSIGNED NULL,
@@ -258,6 +264,8 @@ CREATE TABLE penjualan_detail (
     produk_id    INT UNSIGNED NOT NULL,
     qty          DECIMAL(15, 2) NOT NULL,
     harga        DECIMAL(15, 2) NOT NULL,
+    diskon_persen  DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    diskon_nominal DECIMAL(15, 2) NOT NULL DEFAULT 0,
     hpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
     subtotal     DECIMAL(15, 2) NOT NULL,
     CONSTRAINT fk_sd_penjualan FOREIGN KEY (penjualan_id) REFERENCES penjualan (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -502,7 +510,9 @@ INSERT INTO schema_migrations (version) VALUES
 ('20261203_payment_permission'),
 ('20261203_po_closed_status'),
 ('20261203_password_hardening'),
-('20261204_fifo_ppn');
+('20261204_fifo_ppn'),
+('20261205_ppn_faktur'),
+('20261206_line_discount');
 
 INSERT INTO pengaturan (nama, nilai, keterangan) VALUES
 ('ppn_aktif', '1', 'Aktifkan PPN pada dokumen baru'),

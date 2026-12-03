@@ -38,12 +38,36 @@ $stmt = $pdo->prepare(
 $stmt->execute([$dari, $sampai]);
 $penjualan = $stmt->fetchAll();
 
-$totalOmzet = 0.0;
-$totalHpp   = 0.0;
+$omzetBruto = 0.0;
+$hppBruto   = 0.0;
 foreach ($penjualan as $row) {
-    $totalOmzet += (float) $row['omzet'];
-    $totalHpp += (float) $row['hpp'];
+    $omzetBruto += (float) $row['omzet'];
+    $hppBruto += (float) $row['hpp'];
 }
+
+$stmt = $pdo->prepare(
+    "SELECT r.no_retur, r.tanggal, m.nama AS customer_nama,
+            COALESCE(SUM(d.subtotal), 0) AS omzet,
+            COALESCE(SUM(d.qty * d.hpp), 0) AS hpp
+     FROM retur_penjualan r
+     JOIN retur_penjualan_detail d ON d.retur_id = r.id
+     JOIN mitra m ON m.id = r.customer_id
+     WHERE r.status = 'Completed' AND r.tanggal BETWEEN ? AND ?
+     GROUP BY r.id, r.no_retur, r.tanggal, m.nama
+     ORDER BY r.tanggal ASC, r.id ASC"
+);
+$stmt->execute([$dari, $sampai]);
+$returPenjualan = $stmt->fetchAll();
+
+$returOmzet = 0.0;
+$returHpp   = 0.0;
+foreach ($returPenjualan as $row) {
+    $returOmzet += (float) $row['omzet'];
+    $returHpp += (float) $row['hpp'];
+}
+
+$totalOmzet = round($omzetBruto - $returOmzet, 2);
+$totalHpp   = round($hppBruto - $returHpp, 2);
 $labaKotor = $totalOmzet - $totalHpp;
 
 $stmt = $pdo->prepare(
@@ -98,8 +122,12 @@ if (query('export') === 'csv') {
     fputcsv($output, ['Periode', $dari . ' s/d ' . $sampai]);
     fputcsv($output, []);
     fputcsv($output, ['Komponen', 'Nilai']);
-    fputcsv($output, ['Penjualan (Omzet)', number_format($totalOmzet, 2, '.', '')]);
-    fputcsv($output, ['Harga Pokok Penjualan (HPP)', number_format($totalHpp, 2, '.', '')]);
+    fputcsv($output, ['Penjualan bruto', number_format($omzetBruto, 2, '.', '')]);
+    fputcsv($output, ['Retur penjualan (DPP)', number_format($returOmzet, 2, '.', '')]);
+    fputcsv($output, ['Penjualan neto', number_format($totalOmzet, 2, '.', '')]);
+    fputcsv($output, ['HPP bruto', number_format($hppBruto, 2, '.', '')]);
+    fputcsv($output, ['HPP retur penjualan', number_format($returHpp, 2, '.', '')]);
+    fputcsv($output, ['HPP neto', number_format($totalHpp, 2, '.', '')]);
     fputcsv($output, ['Laba Kotor', number_format($labaKotor, 2, '.', '')]);
     fputcsv($output, ['Pendapatan Lain-lain', number_format($pendapatanLain, 2, '.', '')]);
     fputcsv($output, ['Beban Operasional', number_format($totalBeban, 2, '.', '')]);
@@ -115,6 +143,18 @@ if (query('export') === 'csv') {
             number_format((float) $row['omzet'], 2, '.', ''),
             number_format((float) $row['hpp'], 2, '.', ''),
             number_format((float) $row['omzet'] - (float) $row['hpp'], 2, '.', ''),
+        ]);
+    }
+    fputcsv($output, []);
+    fputcsv($output, ['RINCIAN RETUR PENJUALAN']);
+    fputcsv($output, ['No Retur', 'Tanggal', 'Customer', 'DPP', 'HPP']);
+    foreach ($returPenjualan as $row) {
+        fputcsv($output, [
+            $row['no_retur'],
+            $row['tanggal'],
+            $row['customer_nama'],
+            number_format((float) $row['omzet'], 2, '.', ''),
+            number_format((float) $row['hpp'], 2, '.', ''),
         ]);
     }
     fputcsv($output, []);
@@ -138,7 +178,7 @@ require __DIR__ . '/includes/header.php';
     <div>
         <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Laporan &amp; Keuangan <i class="bi bi-chevron-right"></i> Laba Rugi</div>
         <h1>Laporan Laba Rugi</h1>
-        <p>Dihitung otomatis dari Sales Order terkirim, HPP produk, dan beban operasional pada periode terpilih.</p>
+        <p>Dihitung otomatis dari Sales Order terkirim, retur penjualan selesai, HPP FIFO, dan beban operasional pada periode terpilih.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-light border" type="button" onclick="window.print()">
@@ -174,9 +214,9 @@ require __DIR__ . '/includes/header.php';
         <div class="stat-card">
             <div class="stat-icon blue"><i class="bi bi-graph-up-arrow"></i></div>
             <div>
-                <div class="stat-label">Omzet</div>
+                <div class="stat-label">Omzet Neto</div>
                 <div class="stat-value"><?= rupiah($totalOmzet) ?></div>
-                <div class="stat-hint"><?= count($penjualan) ?> invoice terkirim</div>
+                <div class="stat-hint"><?= count($penjualan) ?> invoice &middot; retur <?= rupiah($returOmzet) ?></div>
             </div>
         </div>
     </div>
@@ -259,11 +299,27 @@ require __DIR__ . '/includes/header.php';
             </div>
             <div class="card-body">
                 <div class="d-flex justify-content-between py-2 border-bottom">
-                    <span>Penjualan (Omzet)</span>
+                    <span>Penjualan bruto</span>
+                    <span class="money fw-semibold"><?= rupiah($omzetBruto) ?></span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom">
+                    <span class="text-muted">Retur penjualan</span>
+                    <span class="money text-danger">(<?= rupiah($returOmzet) ?>)</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom">
+                    <span>Penjualan neto</span>
                     <span class="money fw-semibold"><?= rupiah($totalOmzet) ?></span>
                 </div>
                 <div class="d-flex justify-content-between py-2 border-bottom">
-                    <span class="text-muted">Harga Pokok Penjualan</span>
+                    <span class="text-muted">HPP bruto</span>
+                    <span class="money text-danger">(<?= rupiah($hppBruto) ?>)</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom">
+                    <span class="text-muted">HPP retur</span>
+                    <span class="money text-success"><?= rupiah($returHpp) ?></span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom">
+                    <span class="text-muted">HPP neto</span>
                     <span class="money text-danger">(<?= rupiah($totalHpp) ?>)</span>
                 </div>
                 <div class="d-flex justify-content-between py-2 border-bottom fw-semibold">
@@ -298,6 +354,49 @@ require __DIR__ . '/includes/header.php';
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h6><i class="bi bi-arrow-return-left me-1 text-primary"></i> Retur Penjualan</h6>
+        <span class="sub"><?= count($returPenjualan) ?> retur selesai</span>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>No Retur</th>
+                        <th>Tanggal</th>
+                        <th>Customer</th>
+                        <th class="text-end">DPP</th>
+                        <th class="text-end">HPP</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (!$returPenjualan): ?>
+                        <tr><td colspan="5" class="text-center text-muted py-4">Belum ada retur penjualan pada periode ini.</td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($returPenjualan as $row): ?>
+                        <tr>
+                            <td class="mono"><?= e($row['no_retur']) ?></td>
+                            <td><?= e(tanggal_id($row['tanggal'])) ?></td>
+                            <td><?= e($row['customer_nama']) ?></td>
+                            <td class="text-end money text-danger">(<?= rupiah($row['omzet']) ?>)</td>
+                            <td class="text-end money text-success"><?= rupiah($row['hpp']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                    <tr class="fw-semibold">
+                        <td colspan="3" class="text-end">Total retur</td>
+                        <td class="text-end money text-danger">(<?= rupiah($returOmzet) ?>)</td>
+                        <td class="text-end money text-success"><?= rupiah($returHpp) ?></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
     </div>
 </div>

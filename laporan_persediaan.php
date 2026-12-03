@@ -29,6 +29,73 @@ foreach ($rows as $row) {
     }
 }
 
+$hpp90 = (float) $pdo->query(
+    "SELECT COALESCE(SUM(d.qty * d.hpp), 0)
+     FROM penjualan pn
+     JOIN penjualan_detail d ON d.penjualan_id = pn.id
+     WHERE pn.status = 'Delivered' AND DATE(pn.delivered_at) >= DATE_SUB(CURDATE(), INTERVAL 90 DAY)"
+)->fetchColumn();
+$returHpp90 = (float) $pdo->query(
+    "SELECT COALESCE(SUM(d.qty * d.hpp), 0)
+     FROM retur_penjualan r
+     JOIN retur_penjualan_detail d ON d.retur_id = r.id
+     WHERE r.status = 'Completed' AND r.tanggal >= DATE_SUB(CURDATE(), INTERVAL 90 DAY)"
+)->fetchColumn();
+$hpp90 -= $returHpp90;
+$turnover90 = $totalNilai > 0 ? $hpp90 / $totalNilai : 0.0;
+
+$slowMoving = $pdo->query(
+    "SELECT p.id, p.kode, p.nama, p.satuan, p.stok, MAX(m.tanggal) AS last_out
+     FROM produk p
+     LEFT JOIN mutasi_stok m ON m.produk_id = p.id AND m.qty_keluar > 0
+     WHERE p.deleted_at IS NULL AND p.aktif = 1 AND p.stok > 0
+     GROUP BY p.id, p.kode, p.nama, p.satuan, p.stok
+     HAVING last_out IS NULL OR last_out < DATE_SUB(NOW(), INTERVAL 90 DAY)
+     ORDER BY last_out ASC, p.nama ASC
+     LIMIT 20"
+)->fetchAll();
+
+if (query('export') === 'csv') {
+    $filename = 'nilai_persediaan_fifo_' . date('Ymd') . '.csv';
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+
+    $output = fopen('php://output', 'w');
+    fwrite($output, "\xEF\xBB\xBF");
+    fputcsv($output, ['NILAI PERSEDIAAN FIFO', APP_COMPANY]);
+    fputcsv($output, ['Tanggal', date('Y-m-d')]);
+    fputcsv($output, ['Total Nilai FIFO', number_format($totalNilai, 2, '.', '')]);
+    fputcsv($output, ['Produk Selisih Layer', $selisihCount]);
+    fputcsv($output, ['HPP 90 Hari', number_format($hpp90, 2, '.', '')]);
+    fputcsv($output, ['Perputaran 90 Hari', number_format($turnover90, 4, '.', '')]);
+    fputcsv($output, []);
+    fputcsv($output, ['Kode', 'Produk', 'Satuan', 'Stok Sistem', 'Qty Layer', 'Selisih', 'Nilai FIFO', 'Rata-rata', 'Layer Tertua']);
+    foreach ($rows as $row) {
+        $qtyLayer = (float) $row['qty_layer'];
+        fputcsv($output, [
+            $row['kode'], $row['nama'], $row['satuan'],
+            number_format((float) $row['stok'], 2, '.', ''),
+            number_format($qtyLayer, 2, '.', ''),
+            number_format((float) $row['stok'] - $qtyLayer, 2, '.', ''),
+            number_format((float) $row['nilai_fifo'], 2, '.', ''),
+            number_format($qtyLayer > 0 ? (float) $row['nilai_fifo'] / $qtyLayer : 0, 2, '.', ''),
+            $row['layer_tertua'],
+        ]);
+    }
+
+    fputcsv($output, []);
+    fputcsv($output, ['SLOW MOVING (> 90 HARI TANPA STOK KELUAR)']);
+    fputcsv($output, ['Kode', 'Produk', 'Satuan', 'Stok', 'Keluar Terakhir']);
+    foreach ($slowMoving as $row) {
+        fputcsv($output, [$row['kode'], $row['nama'], $row['satuan'], number_format((float) $row['stok'], 2, '.', ''), $row['last_out'] ?: 'Belum pernah']);
+    }
+
+    fclose($output);
+    exit;
+}
+
 $layers = [];
 $selected = null;
 if ($produkId > 0) {
@@ -57,13 +124,18 @@ require __DIR__ . '/includes/header.php';
         <h1>Nilai Persediaan FIFO</h1>
         <p>Nilai persediaan dihitung dari sisa layer FIFO, bukan dari harga beli master produk.</p>
     </div>
-    <button class="btn btn-light border" type="button" onclick="window.print()">
-        <i class="bi bi-printer me-1"></i> Print / PDF
-    </button>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-light border" type="button" onclick="window.print()">
+            <i class="bi bi-printer me-1"></i> Print / PDF
+        </button>
+        <a class="btn btn-light border" href="laporan_persediaan.php?export=csv">
+            <i class="bi bi-file-earmark-excel me-1"></i> Export CSV
+        </a>
+    </div>
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="stat-card">
             <div class="stat-icon blue"><i class="bi bi-boxes"></i></div>
             <div>
@@ -73,7 +145,7 @@ require __DIR__ . '/includes/header.php';
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="stat-card">
             <div class="stat-icon <?= $selisihCount > 0 ? 'red' : 'green' ?>"><i class="bi bi-check2-circle"></i></div>
             <div>
@@ -83,13 +155,23 @@ require __DIR__ . '/includes/header.php';
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="stat-card">
-            <div class="stat-icon amber"><i class="bi bi-layers"></i></div>
+            <div class="stat-icon amber"><i class="bi bi-arrow-repeat"></i></div>
             <div>
-                <div class="stat-label">Metode HPP</div>
-                <div class="stat-value">FIFO</div>
-                <div class="stat-hint">First In, First Out</div>
+                <div class="stat-label">Perputaran 90 Hari</div>
+                <div class="stat-value"><?= number_format($turnover90, 2, ',', '.') ?>x</div>
+                <div class="stat-hint">HPP 90 hari / nilai FIFO</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="stat-icon red"><i class="bi bi-hourglass-split"></i></div>
+            <div>
+                <div class="stat-label">Slow Moving</div>
+                <div class="stat-value"><?= number_format(count($slowMoving), 0, ',', '.') ?></div>
+                <div class="stat-hint">&gt; 90 hari tanpa keluar</div>
             </div>
         </div>
     </div>
@@ -148,6 +230,41 @@ require __DIR__ . '/includes/header.php';
                         <td colspan="3"></td>
                     </tr>
                 </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h6><i class="bi bi-hourglass-split me-1 text-primary"></i> Slow Moving</h6>
+        <span class="sub">Tidak ada stok keluar &gt; 90 hari</span>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Produk</th>
+                        <th class="text-end">Stok</th>
+                        <th>Keluar Terakhir</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (!$slowMoving): ?>
+                        <tr><td colspan="3" class="text-center text-muted py-4">Semua produk bergerak dalam 90 hari terakhir.</td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($slowMoving as $row): ?>
+                        <tr>
+                            <td>
+                                <div class="cell-title"><?= e($row['nama']) ?></div>
+                                <div class="cell-sub mono"><?= e($row['kode']) ?> · <?= e($row['satuan']) ?></div>
+                            </td>
+                            <td class="text-end"><?= format_qty($row['stok']) ?></td>
+                            <td><?= $row['last_out'] ? e(datetime_id($row['last_out'])) : 'Belum pernah keluar' ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
             </table>
         </div>
     </div>
