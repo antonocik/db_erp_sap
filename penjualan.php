@@ -5,8 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 require_login();
 
-$canCreate  = has_role('Admin', 'Staff Sales');
-$canDeliver = has_role('Admin', 'Staff Gudang', 'Staff Sales');
+$canCreate  = can('sales.create');
+$canDeliver = can('sales.deliver');
 
 /* ---------------------------------------------------------------------
 |  Endpoint AJAX: detail SO (JSON)
@@ -68,12 +68,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Tanggal SO tidak valid.');
             }
 
-            $stmt = $pdo->prepare('SELECT id, nama, tipe FROM mitra WHERE id = ?');
+            $stmt = $pdo->prepare('SELECT id, nama, tipe, termin_hari, limit_kredit FROM mitra WHERE id = ? AND deleted_at IS NULL');
             $stmt->execute([$customerId]);
             $customer = $stmt->fetch();
             if (!$customer || $customer['tipe'] !== 'customer') {
                 throw new RuntimeException('Customer yang dipilih tidak valid.');
             }
+            $jatuhTempo = date('Y-m-d', strtotime($tanggal . ' +' . max(0, (int) $customer['termin_hari']) . ' days'));
 
             if (!is_array($items)) {
                 $items = [];
@@ -147,9 +148,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $noSo = generate_document_no($pdo, 'penjualan', 'no_so', 'SO');
 
                 $pdo->prepare(
-                    "INSERT INTO penjualan (no_so, tanggal, customer_id, status, total, catatan, created_by)
-                     VALUES (?, ?, ?, 'Draft', 0, ?, ?)"
-                )->execute([$noSo, $tanggal, $customerId, $catatan !== '' ? $catatan : null, (int) auth_user()['id']]);
+                    "INSERT INTO penjualan
+                        (no_so, tanggal, jatuh_tempo, customer_id, status, total, catatan, created_by)
+                     VALUES (?, ?, ?, ?, 'Draft', 0, ?, ?)"
+                )->execute([
+                    $noSo, $tanggal, $jatuhTempo, $customerId,
+                    $catatan !== '' ? $catatan : null, (int) auth_user()['id'],
+                ]);
 
                 $soId = (int) $pdo->lastInsertId();
 
@@ -172,6 +177,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare('UPDATE penjualan SET total = ? WHERE id = ?')->execute([$total, $soId]);
+
+                $limitKredit = (float) $customer['limit_kredit'];
+                if ($limitKredit > 0) {
+                    $stmt = $pdo->prepare(
+                        "SELECT COALESCE(SUM(total - total_dibayar), 0)
+                         FROM penjualan
+                         WHERE customer_id = ? AND status = 'Delivered' AND status_bayar <> 'Lunas'"
+                    );
+                    $stmt->execute([$customerId]);
+                    $outstanding = (float) $stmt->fetchColumn();
+                    if ($outstanding + $total > $limitKredit + 0.0001) {
+                        throw new RuntimeException(sprintf(
+                            'Limit kredit customer terlampaui. Outstanding %s + SO %s melebihi limit %s.',
+                            rupiah($outstanding),
+                            rupiah($total),
+                            rupiah($limitKredit)
+                        ));
+                    }
+                }
+
+                audit_log('create', 'sales', 'penjualan', $soId, null, [
+                    'no_so' => $noSo, 'tanggal' => $tanggal, 'jatuh_tempo' => $jatuhTempo,
+                    'customer_id' => $customerId, 'total' => $total,
+                ]);
 
                 $pdo->commit();
                 set_flash('success', 'Sales Order ' . $noSo . ' berhasil dibuat dengan status Draft.');
@@ -277,14 +306,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      WHERE id = ?"
                 )->execute([$invoiceNo, $id]);
 
-                $pdo->prepare(
-                    "INSERT INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
-                     VALUES (CURDATE(), 'penjualan', ?, ?, ?, 'masuk', ?)"
-                )->execute([
-                    $id,
-                    $so['no_so'],
-                    'Penerimaan penjualan ' . $so['no_so'],
-                    $so['total'],
+                audit_log('deliver', 'sales', 'penjualan', $id, ['status' => $so['status']], [
+                    'status' => 'Delivered',
+                    'invoice_no' => $invoiceNo,
+                    'total' => $so['total'],
                 ]);
 
                 $pdo->commit();
@@ -318,6 +343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare('DELETE FROM penjualan WHERE id = ?')->execute([$id]);
+                audit_log('delete', 'sales', 'penjualan', $id, $so, null);
                 $pdo->commit();
 
                 set_flash('success', 'SO ' . $so['no_so'] . ' berhasil dihapus.');
@@ -349,8 +375,8 @@ if (query('mode') === 'create') {
         redirect('penjualan.php');
     }
 
-    $customers = $pdo->query("SELECT id, kode, nama FROM mitra WHERE tipe = 'customer' ORDER BY nama")->fetchAll();
-    $products  = $pdo->query('SELECT id, kode, nama, satuan, harga_jual, stok FROM produk ORDER BY nama')->fetchAll();
+    $customers = $pdo->query("SELECT id, kode, nama, termin_hari, limit_kredit FROM mitra WHERE tipe = 'customer' AND deleted_at IS NULL ORDER BY nama")->fetchAll();
+    $products  = $pdo->query("SELECT id, kode, nama, satuan, harga_jual, stok FROM produk WHERE deleted_at IS NULL AND aktif = 1 ORDER BY nama")->fetchAll();
     $productsJson = json_encode(
         $products,
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -746,11 +772,17 @@ require __DIR__ . '/includes/header.php';
                                 <span class="badge rounded-pill bg-light text-dark border"><?= (int) $so['item_count'] ?> produk</span>
                                 <div class="cell-sub"><?= format_qty($so['total_qty']) ?> unit</div>
                             </td>
-                            <td class="text-end money fw-semibold" data-order="<?= (float) $so['total'] ?>"><?= rupiah($so['total']) ?></td>
+                            <td class="text-end money fw-semibold" data-order="<?= (float) $so['total'] ?>">
+                                <?= rupiah($so['total']) ?>
+                                <div class="mt-1"><?= payment_badge($so['status_bayar'] ?? 'Belum Bayar') ?></div>
+                            </td>
                             <td>
                                 <?= status_badge($so['status']) ?>
                                 <?php if ($so['invoice_no']): ?>
                                     <div class="cell-sub mono"><?= e($so['invoice_no']) ?></div>
+                                <?php endif; ?>
+                                <?php if (!empty($so['jatuh_tempo'])): ?>
+                                    <div class="cell-sub">Jatuh tempo: <?= e(tanggal_id($so['jatuh_tempo'])) ?></div>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -778,6 +810,12 @@ require __DIR__ . '/includes/header.php';
                                            class="btn btn-light border" title="Cetak Invoice">
                                             <i class="bi bi-printer"></i>
                                         </a>
+                                        <?php if (($so['status_bayar'] ?? 'Belum Bayar') !== 'Lunas' && can('finance.payment.customer')): ?>
+                                            <a href="pembayaran.php?tipe=piutang&id=<?= (int) $so['id'] ?>"
+                                               class="btn btn-light border text-success" title="Catat Pembayaran">
+                                                <i class="bi bi-cash-coin"></i>
+                                            </a>
+                                        <?php endif; ?>
                                     <?php endif; ?>
 
                                     <?php if ($so['status'] === 'Draft' && $canCreate): ?>

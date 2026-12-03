@@ -17,20 +17,26 @@ $menu = [
         ['key' => 'mitra', 'label' => 'Supplier & Customer', 'icon' => 'bi-people', 'href' => 'mitra.php'],
     ],
     'Purchasing' => [
-        ['key' => 'pembelian', 'label' => 'Purchase Order (PO)', 'icon' => 'bi-cart-plus', 'href' => 'pembelian.php'],
+        ['key' => 'pembelian', 'label' => 'Purchase Order (PO)', 'icon' => 'bi-cart-plus', 'href' => 'pembelian.php', 'perm' => 'purchasing.read'],
+        ['key' => 'retur_pembelian', 'label' => 'Retur Pembelian', 'icon' => 'bi-arrow-return-left', 'href' => 'retur.php?tipe=pembelian', 'perm' => 'purchasing.return'],
     ],
     'Inventory' => [
-        ['key' => 'kartu_stok', 'label' => 'Kartu Stok', 'icon' => 'bi-journal-text', 'href' => 'kartu_stok.php'],
+        ['key' => 'kartu_stok', 'label' => 'Kartu Stok', 'icon' => 'bi-journal-text', 'href' => 'kartu_stok.php', 'perm' => 'inventory.read'],
+        ['key' => 'stock_opname', 'label' => 'Stock Opname', 'icon' => 'bi-clipboard-check', 'href' => 'stock_opname.php', 'perm' => 'inventory.opname'],
     ],
     'Sales' => [
-        ['key' => 'penjualan', 'label' => 'Sales Order (SO)', 'icon' => 'bi-receipt', 'href' => 'penjualan.php'],
+        ['key' => 'penjualan', 'label' => 'Sales Order (SO)', 'icon' => 'bi-receipt', 'href' => 'penjualan.php', 'perm' => 'sales.read'],
+        ['key' => 'retur_penjualan', 'label' => 'Retur Penjualan', 'icon' => 'bi-arrow-return-left', 'href' => 'retur.php?tipe=penjualan', 'perm' => 'sales.return'],
     ],
-    'Laporan' => [
+    'Keuangan' => [
+        ['key' => 'pembayaran_piutang', 'label' => 'Pembayaran Piutang', 'icon' => 'bi-cash-coin', 'href' => 'pembayaran.php?tipe=piutang', 'perm' => 'finance.payment.customer'],
+        ['key' => 'pembayaran_utang', 'label' => 'Pembayaran Utang', 'icon' => 'bi-wallet2', 'href' => 'pembayaran.php?tipe=utang', 'perm' => 'finance.payment.supplier'],
         ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'roles' => ['Admin']],
         ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'roles' => ['Admin']],
     ],
     'Administrasi' => [
         ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'roles' => ['Admin']],
+        ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'roles' => ['Admin']],
     ],
 ];
 ?>
@@ -48,7 +54,13 @@ $menu = [
         <?php foreach ($menu as $group => $items): ?>
             <?php
             $visible = array_values(array_filter($items, static function (array $item) use ($role): bool {
-                return !isset($item['roles']) || in_array($role, $item['roles'], true);
+                if (isset($item['roles']) && !in_array($role, $item['roles'], true)) {
+                    return false;
+                }
+                if (isset($item['perm']) && !can($item['perm'])) {
+                    return false;
+                }
+                return true;
             }));
             ?>
             <?php if ($visible): ?>

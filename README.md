@@ -24,16 +24,20 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 | Modul | Fitur |
 | --- | --- |
-| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan, idle timeout 30 menit, tabel `roles` + permissions, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
-| Master Produk | CRUD produk (SKU, nama, satuan PCS/KG/BOX, harga beli, harga jual, stok), tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
-| Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx) |
-| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → Completed, tombol **Terima Barang** membuat dokumen **Goods Receipt** (`penerimaan_barang`) + menambah stok + mutasi + jurnal kas keluar |
-| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
-| Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk terbilang |
-| Kartu Stok | Riwayat mutasi masuk/keluar, filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
-| Jurnal Keuangan | Otomatis dari PO/SO selesai, entri manual, filter tanggal, export CSV, print PDF, sinkronisasi ulang |
+| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
+| Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
+| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar |
+| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
+| Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk status bayar, jatuh tempo, sisa tagihan, dan terbilang |
+| Pembayaran | Catat pembayaran piutang customer / utang supplier secara penuh atau bertahap; status bayar dan total dibayar diperbarui otomatis + jurnal kas |
+| Retur | Retur penjualan dan retur pembelian dengan sumber SO/PO, penyesuaian stok otomatis, dan jurnal kas |
+| Stock Opname | Sesi hitung fisik per produk, simpan hasil, dan selesaikan untuk menyesuaikan stok + mutasi `opname` |
+| Kartu Stok | Riwayat mutasi masuk/keluar dari pembelian, penjualan, retur, dan opname; filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
+| Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |
 | Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
-| Manajemen User | CRUD user, atur role, aktif/nonaktif, proteksi Admin terakhir |
+| Manajemen User | CRUD user, atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
+| Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
 
 ---
 
@@ -42,15 +46,21 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 Antarmuka memakai tema hijau operasional yang konsisten di seluruh modul, dengan tabel
 interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
 
-| Login | Master Produk |
+| Login | Dashboard |
 | --- | --- |
-| <img src="docs/screenshots/login.png" alt="Halaman login dengan panel visual dan formulir kredensial"> | <img src="docs/screenshots/produk.png" alt="Halaman Master Produk dengan tabel interaktif dan modal tambah produk"> |
-| **Supplier & Customer** | **Kartu Stok** |
-| <img src="docs/screenshots/mitra.png" alt="Halaman Supplier dan Customer dengan tab dan tabel CRUD"> | <img src="docs/screenshots/kartu-stok.png" alt="Laporan Kartu Stok dengan filter dan saldo berjalan"> |
-
-### Invoice siap cetak
-
-<img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total" width="100%">
+| <img src="docs/screenshots/login.png" alt="Halaman login dengan panel visual dan formulir kredensial"> | <img src="docs/screenshots/dashboard.png" alt="Dashboard ringkasan operasional, piutang, utang, dan peringatan stok"> |
+| **Master Produk** | **Supplier & Customer** |
+| <img src="docs/screenshots/produk.png" alt="Halaman Master Produk dengan tabel interaktif dan modal tambah produk"> | <img src="docs/screenshots/mitra.png" alt="Halaman Supplier dan Customer dengan tab dan tabel CRUD"> |
+| **Purchase Order** | **Sales Order** |
+| <img src="docs/screenshots/pembelian.png" alt="Daftar Purchase Order dengan status penerimaan dan pembayaran"> | <img src="docs/screenshots/penjualan.png" alt="Daftar Sales Order dengan status pengiriman dan invoice"> |
+| **Pembayaran** | **Kartu Stok** |
+| <img src="docs/screenshots/pembayaran.png" alt="Halaman pembayaran piutang dengan sisa tagihan dan riwayat pembayaran"> | <img src="docs/screenshots/kartu-stok.png" alt="Laporan Kartu Stok dengan filter dan saldo berjalan"> |
+| **Stock Opname** | **Retur Penjualan** |
+| <img src="docs/screenshots/stock-opname.png" alt="Riwayat stock opname dengan nilai selisih dan status"> | <img src="docs/screenshots/retur.png" alt="Halaman retur penjualan dengan sumber Sales Order"> |
+| **Jurnal Keuangan** | **Audit Log** |
+| <img src="docs/screenshots/jurnal.png" alt="Buku jurnal kas masuk dan keluar dengan filter tanggal"> | <img src="docs/screenshots/audit-log.png" alt="Audit log aktivitas pengguna dan perubahan data"> |
+| **Manajemen User** | **Invoice siap cetak** |
+| <img src="docs/screenshots/users.png" alt="Manajemen user dengan role dan editor hak akses"> | <img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total"> |
 
 
 ## 3. Kebutuhan Sistem
@@ -86,6 +96,8 @@ db_erp_sap/
 │   └── database.php        # koneksi PDO (ubah kredensial di sini)
 ├── database/
 │   ├── db_erp_sap.sql      # skema + data contoh
+│   ├── migrate.php         # runner migrasi idempotent
+│   ├── migrations/         # migrasi tambahan (payment permission, dll.)
 │   └── backups/            # tempat menyimpan dump cadangan
 ├── docs/
 │   ├── ERD.md              # relasi tabel & catatan desain
@@ -107,11 +119,15 @@ db_erp_sap/
 ├── mitra.php
 ├── pembelian.php
 ├── penjualan.php
+├── pembayaran.php          # piutang customer / utang supplier
+├── retur.php               # retur penjualan & pembelian
+├── stock_opname.php        # hitung fisik & penyesuaian stok
 ├── cetak_invoice.php
 ├── kartu_stok.php
 ├── jurnal_keuangan.php
 ├── laporan_labarugi.php
 ├── manajemen_user.php
+├── audit_log.php
 ├── LICENSE                 # lisensi MIT
 └── README.md
 ```
@@ -122,8 +138,10 @@ db_erp_sap/
 | --- | --- |
 | Master data | `roles`, `users`, `mitra` (supplier/customer), `produk` |
 | Purchasing | `pembelian`, `pembelian_detail`, `penerimaan_barang`, `penerimaan_barang_detail` |
-| Inventory | `mutasi_stok` + kolom `produk.stok` untuk saldo terkini |
-| Sales & finance | `penjualan`, `penjualan_detail`, `jurnal_keuangan` |
+| Inventory | `mutasi_stok`, `stock_opname`, `stock_opname_detail` + kolom `produk.stok` untuk saldo terkini |
+| Sales & finance | `penjualan`, `penjualan_detail`, `pembayaran`, `jurnal_keuangan` |
+| Retur | `retur_penjualan`, `retur_penjualan_detail`, `retur_pembelian`, `retur_pembelian_detail` |
+| Kontrol & audit | `document_sequences`, `schema_migrations`, `audit_log`, `login_history` |
 
 Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
 
@@ -205,16 +223,20 @@ Buka <http://localhost:8000/login.php>. (Pastikan database sudah diimpor.)
    total pembelian, jumlah produk, dan peringatan stok menipis.
 4. Buka **Master Produk** dan pastikan 6 produk contoh tampil. Buka **Supplier & Customer**
    dan cek tab Supplier/Customer.
-5. Uji alur pembelian: **Purchase Order → Buat PO → Terima Barang**. Stok produk harus
+5. Uji alur pembelian: **Purchase Order → Buat PO → Terima Barang**. Coba terima sebagian,
+   pastikan status menjadi **Partially Received**, lalu terima sisanya. Stok produk harus
    bertambah dan muncul di **Kartu Stok**.
 6. Uji alur penjualan: **Sales Order → Buat SO → Proses & Kirim**. Stok harus berkurang,
-   invoice terbuka, dan transaksi muncul di **Jurnal Keuangan**.
-7. Buka **Laporan Laba Rugi**, terapkan filter tanggal, lalu coba **Export CSV** dan
+   invoice terbuka, dan SO muncul sebagai **piutang** di halaman **Pembayaran**.
+7. Catat pembayaran sebagian di **Pembayaran → Piutang**, lalu lunasi. Status bayar SO harus
+   berubah menjadi **Sebagian** lalu **Lunas**.
+8. Buka **Laporan Laba Rugi**, terapkan filter tanggal, lalu coba **Export CSV** dan
    **Print / PDF**.
-8. Buka **Manajemen User** sebagai Admin, tambahkan satu pengguna percobaan, atur role,
-   lalu hapus kembali. Pastikan akun non-Admin tidak bisa membuka menu tersebut.
-9. Setelah semua berjalan, ganti password demo dan sesuaikan identitas perusahaan di
-   `config/config.php`.
+9. Buka **Manajemen User** sebagai Admin. Tambahkan satu pengguna percobaan, atur role, dan
+   coba editor **Hak Akses Role**. Pastikan akun non-Admin tidak bisa membuka menu tersebut.
+10. Buka **Audit Log** dan pastikan aktivitas login serta perubahan data tercatat.
+11. Setelah semua berjalan, ganti password demo dan sesuaikan identitas perusahaan di
+    `config/config.php`.
 
 Jika folder `storage/logs` belum ada, buat folder tersebut dan pastikan dapat ditulis
 oleh proses PHP/Apache. Detail error database akan dicatat di
@@ -222,7 +244,24 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 
 ---
 
-## 7. Alur Penggunaan
+## 7. Migrasi Database untuk Instalasi Lama
+
+Jika database sudah pernah diimpor sebelum modul pembayaran/retur/opname ditambahkan:
+
+```bash
+cd db_erp_sap
+php database/migrate.php
+```
+
+Runner akan menerapkan file di `database/migrations/` secara idempotent dan mencatat
+versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
+`database/db_erp_sap.sql`; semua migrasi sudah termasuk di dalamnya.
+
+> Backup database sebelum migrasi: `mysqldump -u root -p db_erp_sap > backup.sql`.
+
+---
+
+## 8. Alur Penggunaan
 
 ### a. Menyiapkan master data
 1. **Master Produk** → *Tambah Produk* → isi kode/SKU, nama, satuan, harga beli, harga jual, stok awal.
@@ -234,10 +273,12 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 1. **Pembelian (PO)** → *Buat PO* → pilih supplier, tanggal, lalu *Tambah Item* (bisa banyak baris).
    Harga beli terisi otomatis dari master produk.
 2. Simpan → PO berstatus **Draft** (stok belum berubah).
-3. Pada daftar PO, klik **Terima Barang** → dalam satu transaksi:
-   stok bertambah, mutasi `pembelian` tercatat, status menjadi **Completed**,
-   dan jurnal **kas keluar** dibuat.
-4. PO yang sudah Completed tidak dapat dihapus/diterima ulang (menjaga konsistensi ledger).
+3. Pada daftar PO, klik **Terima Barang**. Isi qty yang benar-benar datang; qty boleh sebagian.
+   Setiap penerimaan membuat dokumen **Goods Receipt**, menambah stok, mencatat mutasi
+   `pembelian`, dan membuat jurnal **kas keluar**.
+4. Bila baru sebagian diterima, status menjadi **Partially Received** dan sisa PO tetap terbuka.
+   Gunakan tombol **kunci** untuk menutup PO bila sisa barang tidak akan diterima.
+5. PO yang sudah Completed/Closed tidak dapat dihapus/diterima ulang (menjaga konsistensi ledger).
 
 ### c. Penjualan (Sales)
 1. **Penjualan (SO)** → *Buat SO* → pilih customer dan item.
@@ -248,14 +289,27 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
    nomor invoice dibuat, jurnal **kas masuk** tercatat, lalu diarahkan ke halaman invoice.
 4. Invoice dapat dibuka ulang dari ikon printer pada daftar SO.
 
-### d. Laporan
+### d. Pembayaran, retur, dan stock opname
+- **Pembayaran → Piutang**: pilih invoice/SO berstatus Delivered, isi nominal (boleh sebagian).
+  Status bayar otomatis menjadi **Sebagian** atau **Lunas**, dan jurnal kas masuk dibuat.
+- **Pembayaran → Utang**: cara yang sama untuk PO yang sudah Completed.
+- **Retur Penjualan**: pilih SO sumber, isi qty yang dikembalikan, lalu selesaikan.
+  Stok bertambah, mutasi `retur_penjualan` dan jurnal kas keluar tercatat.
+- **Retur Pembelian**: pilih PO sumber, isi qty yang dikembalikan, lalu selesaikan.
+  Stok berkurang, mutasi `retur_pembelian` dan jurnal kas masuk tercatat.
+- **Stock Opname**: buat sesi, isi stok fisik, simpan, lalu selesaikan. Selisih otomatis
+  menyesuaikan `produk.stok` dan tercatat sebagai mutasi `opname`.
+
+### e. Laporan
 - **Kartu Stok**: filter per produk/tanggal/jenis, lihat saldo berjalan dan ringkasan nilai persediaan.
-- **Jurnal Keuangan**: kas masuk/keluar otomatis + entri manual; filter tanggal, export CSV, print.
+- **Jurnal Keuangan**: buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print.
+  Nilai penjualan/pembelian tetap dihitung di laporan laba rugi dan ringkasan piutang/utang, bukan diduplikasi ke kas.
 - **Laporan Laba Rugi**: omzet − HPP = laba kotor; laba kotor + pendapatan lain − beban = laba bersih.
+- **Audit Log**: telusuri login dan perubahan data berdasarkan modul, aksi, dan tanggal.
 
 ---
 
-## 8. Matriks Hak Akses
+## 9. Matriks Hak Akses
 
 | Kemampuan | Admin | Staff Gudang | Staff Purchasing | Staff Sales |
 | --- | :-: | :-: | :-: | :-: |
@@ -266,14 +320,20 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 | Terima barang (PO) | ✔ | ✔ | – | – |
 | Buat Sales Order | ✔ | – | – | ✔ |
 | Proses & kirim (SO) | ✔ | ✔ | – | ✔ |
-| Jurnal, Laba Rugi, Manajemen User | ✔ | – | – | – |
+| Pembayaran piutang | ✔ | – | – | ✔ |
+| Pembayaran utang | ✔ | – | ✔ | – |
+| Retur penjualan | ✔ | – | – | ✔ |
+| Retur pembelian | ✔ | – | ✔ | – |
+| Stock opname | ✔ | ✔ | – | – |
+| Jurnal, Laba Rugi, Manajemen User, Audit Log | ✔ | – | – | – |
 
 Menu dan tombol otomatis disembunyikan sesuai role; server tetap memeriksa hak akses pada
-setiap aksi POST.
+setiap aksi POST. Admin dapat mengubah daftar izin role lain melalui
+**Manajemen User → Hak Akses Role**.
 
 ---
 
-## 9. Catatan Teknis & Keamanan
+## 10. Catatan Teknis & Keamanan
 
 - **Konsistensi stok**: `produk.stok` adalah saldo terkini; setiap perubahan (PO, SO, edit stok)
   juga menulis baris `mutasi_stok` dengan `stok_akhir`. Semua langkah berada dalam satu transaksi
@@ -288,11 +348,17 @@ setiap aksi POST.
   environment variable `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, matikan
   `display_errors`, dan ubah `APP_DEBUG` menjadi `false` di `config/config.php` agar detail
   error database tidak ditampilkan ke pengguna.
-- Nomor dokumen dibuat otomatis: `PO/YYYYMMDD/0001`, `SO/YYYYMMDD/0001`, `INV/YYYYMMDD/0001`.
+- **Nomor dokumen** dibuat otomatis dan unik: `PO/YYYYMMDD/0001`, `SO/YYYYMMDD/0001`,
+  `INV/YYYYMMDD/0001`, `GR/YYYYMMDD/0001`, `PAY/YYYYMMDD/0001`, `RJ/YYYYMMDD/0001`,
+  `RB/YYYYMMDD/0001`, dan `OPN/YYYYMMDD/0001`.
+- **Login lockout** dihitung dari tabel `login_history` (5 kegagalan per username + IP dalam
+  15 menit). Semua percobaan login dicatat, termasuk alasan gagal.
+- **Audit trail** mencatat user, aksi, modul, tabel, data lama/baru, IP, dan user agent.
+  Password/hash tidak pernah dimasukkan ke data audit.
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
@@ -306,7 +372,7 @@ setiap aksi POST.
 
 ---
 
-## 11. Reset Data Demo
+## 12. Reset Data Demo
 
 Untuk kembali ke kondisi awal (data contoh):
 
@@ -318,7 +384,7 @@ atau impor ulang file SQL melalui phpMyAdmin. **Perintah ini menghapus seluruh d
 
 ---
 
-## 12. Lisensi
+## 13. Lisensi
 
 Proyek ini dilisensikan di bawah **MIT License**. Teks lengkap tersedia di
 [`LICENSE`](LICENSE).

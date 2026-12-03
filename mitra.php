@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 require_login();
 
-$canManage = has_role('Admin', 'Staff Purchasing', 'Staff Sales');
+$canManage = can('master.mitra.manage');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -27,6 +27,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $telepon = trim((string) post('telepon', ''));
             $email   = trim((string) post('email', ''));
             $npwp    = trim((string) post('npwp', ''));
+            $terminHari = (int) post('termin_hari', 0);
+            $limitKredit = (float) post('limit_kredit', 0);
 
             if (!in_array($tipe, ['supplier', 'customer'], true)) {
                 throw new RuntimeException('Tipe mitra tidak valid.');
@@ -36,6 +38,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 throw new RuntimeException('Format email tidak valid.');
+            }
+            if ($terminHari < 0 || $terminHari > 3650) {
+                throw new RuntimeException('Termin pembayaran harus antara 0–3650 hari.');
+            }
+            if ($limitKredit < 0) {
+                throw new RuntimeException('Limit kredit tidak boleh negatif.');
             }
 
             if ($kode === '') {
@@ -49,32 +57,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($id > 0) {
-                $stmt = $pdo->prepare('SELECT tipe FROM mitra WHERE id = ?');
+                $stmt = $pdo->prepare('SELECT * FROM mitra WHERE id = ? AND deleted_at IS NULL');
                 $stmt->execute([$id]);
-                $existingTipe = $stmt->fetchColumn();
-                if ($existingTipe === false) {
+                $old = $stmt->fetch();
+                if (!$old) {
                     throw new RuntimeException('Mitra tidak ditemukan.');
                 }
-                if ($existingTipe !== $tipe) {
+                if ($old['tipe'] !== $tipe) {
                     throw new RuntimeException('Tipe mitra tidak dapat diubah setelah dibuat.');
                 }
 
                 $pdo->prepare(
-                    'UPDATE mitra SET kode = ?, nama = ?, alamat = ?, telepon = ?, email = ?, npwp = ? WHERE id = ?'
-                )->execute([$kode, $nama, $alamat, $telepon, $email, $npwp, $id]);
+                    'UPDATE mitra
+                     SET kode = ?, nama = ?, alamat = ?, telepon = ?, email = ?, npwp = ?,
+                         termin_hari = ?, limit_kredit = ?
+                     WHERE id = ?'
+                )->execute([$kode, $nama, $alamat, $telepon, $email, $npwp, $terminHari, $limitKredit, $id]);
+                audit_log('update', 'master_mitra', 'mitra', $id, $old, [
+                    'kode' => $kode, 'nama' => $nama, 'alamat' => $alamat,
+                    'telepon' => $telepon, 'email' => $email, 'npwp' => $npwp,
+                    'termin_hari' => $terminHari, 'limit_kredit' => $limitKredit,
+                ]);
 
                 set_flash('success', 'Data ' . $tipe . ' "' . $nama . '" berhasil diperbarui.');
             } else {
                 $pdo->prepare(
-                    'INSERT INTO mitra (tipe, kode, nama, alamat, telepon, email, npwp) VALUES (?, ?, ?, ?, ?, ?, ?)'
-                )->execute([$tipe, $kode, $nama, $alamat, $telepon, $email, $npwp]);
+                    'INSERT INTO mitra (tipe, kode, nama, alamat, telepon, email, npwp, termin_hari, limit_kredit)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([$tipe, $kode, $nama, $alamat, $telepon, $email, $npwp, $terminHari, $limitKredit]);
+                $newId = (int) $pdo->lastInsertId();
+                audit_log('create', 'master_mitra', 'mitra', $newId, null, [
+                    'tipe' => $tipe, 'kode' => $kode, 'nama' => $nama, 'alamat' => $alamat,
+                    'telepon' => $telepon, 'email' => $email, 'npwp' => $npwp,
+                    'termin_hari' => $terminHari, 'limit_kredit' => $limitKredit,
+                ]);
 
                 set_flash('success', ucfirst($tipe) . ' baru "' . $nama . '" berhasil ditambahkan.');
             }
         } elseif ($action === 'delete') {
             $id = (int) post('id', 0);
 
-            $stmt = $pdo->prepare('SELECT tipe, nama FROM mitra WHERE id = ?');
+            $stmt = $pdo->prepare('SELECT * FROM mitra WHERE id = ? AND deleted_at IS NULL');
             $stmt->execute([$id]);
             $mitra = $stmt->fetch();
             if (!$mitra) {
@@ -91,7 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Mitra tidak dapat dihapus karena sudah dipakai pada transaksi.');
             }
 
-            $pdo->prepare('DELETE FROM mitra WHERE id = ?')->execute([$id]);
+            $pdo->prepare('UPDATE mitra SET deleted_at = NOW() WHERE id = ?')->execute([$id]);
+            audit_log('delete', 'master_mitra', 'mitra', $id, $mitra, ['deleted_at' => date('Y-m-d H:i:s')]);
             set_flash('success', 'Mitra "' . $mitra['nama'] . '" berhasil dihapus.');
         } else {
             throw new RuntimeException('Aksi tidak dikenali.');
@@ -103,8 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('mitra.php');
 }
 
-$supplier = $pdo->query("SELECT * FROM mitra WHERE tipe = 'supplier' ORDER BY nama ASC")->fetchAll();
-$customer = $pdo->query("SELECT * FROM mitra WHERE tipe = 'customer' ORDER BY nama ASC")->fetchAll();
+$supplier = $pdo->query("SELECT * FROM mitra WHERE tipe = 'supplier' AND deleted_at IS NULL ORDER BY nama ASC")->fetchAll();
+$customer = $pdo->query("SELECT * FROM mitra WHERE tipe = 'customer' AND deleted_at IS NULL ORDER BY nama ASC")->fetchAll();
 
 $page_title = 'Supplier & Customer';
 $active     = 'mitra';
@@ -162,6 +186,7 @@ require __DIR__ . '/includes/header.php';
                                 <th>Kode / Nama</th>
                                 <th>Kontak</th>
                                 <th>Alamat</th>
+                                <th>Termin / Limit</th>
                                 <th>NPWP</th>
                                 <?php if ($canManage): ?><th class="text-end no-sort">Aksi</th><?php endif; ?>
                             </tr>
@@ -178,6 +203,10 @@ require __DIR__ . '/includes/header.php';
                                         <div class="cell-sub"><?= e($m['email'] ?: '-') ?></div>
                                     </td>
                                     <td class="text-muted" style="font-size:12.5px;max-width:280px"><?= e($m['alamat'] ?: '-') ?></td>
+                                    <td>
+                                        <div><?= (int) $m['termin_hari'] ?> hari</div>
+                                        <div class="cell-sub"><?= (float) $m['limit_kredit'] > 0 ? rupiah($m['limit_kredit']) : 'Tanpa limit' ?></div>
+                                    </td>
                                     <td class="mono"><?= e($m['npwp'] ?: '-') ?></td>
                                     <?php if ($canManage): ?>
                                         <td>
@@ -191,7 +220,9 @@ require __DIR__ . '/includes/header.php';
                                                         data-alamat="<?= e($m['alamat']) ?>"
                                                         data-telepon="<?= e($m['telepon']) ?>"
                                                         data-email="<?= e($m['email']) ?>"
-                                                        data-npwp="<?= e($m['npwp']) ?>">
+                                                        data-npwp="<?= e($m['npwp']) ?>"
+                                                        data-termin="<?= (int) $m['termin_hari'] ?>"
+                                                        data-limit="<?= (float) $m['limit_kredit'] ?>">
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
                                                 <form method="post" class="d-inline"
@@ -221,6 +252,7 @@ require __DIR__ . '/includes/header.php';
                                 <th>Kode / Nama</th>
                                 <th>Kontak</th>
                                 <th>Alamat</th>
+                                <th>Termin / Limit</th>
                                 <th>NPWP</th>
                                 <?php if ($canManage): ?><th class="text-end no-sort">Aksi</th><?php endif; ?>
                             </tr>
@@ -237,6 +269,10 @@ require __DIR__ . '/includes/header.php';
                                         <div class="cell-sub"><?= e($m['email'] ?: '-') ?></div>
                                     </td>
                                     <td class="text-muted" style="font-size:12.5px;max-width:280px"><?= e($m['alamat'] ?: '-') ?></td>
+                                    <td>
+                                        <div><?= (int) $m['termin_hari'] ?> hari</div>
+                                        <div class="cell-sub"><?= (float) $m['limit_kredit'] > 0 ? rupiah($m['limit_kredit']) : 'Tanpa limit' ?></div>
+                                    </td>
                                     <td class="mono"><?= e($m['npwp'] ?: '-') ?></td>
                                     <?php if ($canManage): ?>
                                         <td>
@@ -250,7 +286,9 @@ require __DIR__ . '/includes/header.php';
                                                         data-alamat="<?= e($m['alamat']) ?>"
                                                         data-telepon="<?= e($m['telepon']) ?>"
                                                         data-email="<?= e($m['email']) ?>"
-                                                        data-npwp="<?= e($m['npwp']) ?>">
+                                                        data-npwp="<?= e($m['npwp']) ?>"
+                                                        data-termin="<?= (int) $m['termin_hari'] ?>"
+                                                        data-limit="<?= (float) $m['limit_kredit'] ?>">
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
                                                 <form method="post" class="d-inline"
@@ -317,10 +355,24 @@ require __DIR__ . '/includes/header.php';
                         <textarea class="form-control" id="mitraAlamat" name="alamat" rows="2"
                                   placeholder="Alamat lengkap"></textarea>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label" for="mitraNpwp">NPWP</label>
                         <input type="text" class="form-control" id="mitraNpwp" name="npwp" maxlength="30"
                                placeholder="00.000.000.0-000.000">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="mitraTermin">Termin Pembayaran (hari)</label>
+                        <input type="number" class="form-control" id="mitraTermin" name="termin_hari"
+                               min="0" max="3650" step="1" value="0">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="mitraLimit">Limit Kredit</label>
+                        <div class="input-group">
+                            <span class="input-group-text">Rp</span>
+                            <input type="number" class="form-control" id="mitraLimit" name="limit_kredit"
+                                   min="0" step="0.01" value="0">
+                        </div>
+                        <div class="form-text">0 = tanpa limit.</div>
                     </div>
                 </div>
             </div>
@@ -359,6 +411,8 @@ $page_scripts = <<<'JS'
 
         form.reset();
         document.getElementById('mitraId').value = '';
+        document.getElementById('mitraTermin').value = '0';
+        document.getElementById('mitraLimit').value = '0';
         setTipe(tipe);
 
         if (isEdit) {
@@ -369,6 +423,8 @@ $page_scripts = <<<'JS'
             document.getElementById('mitraTelepon').value = trigger.getAttribute('data-telepon');
             document.getElementById('mitraEmail').value = trigger.getAttribute('data-email');
             document.getElementById('mitraNpwp').value = trigger.getAttribute('data-npwp');
+            document.getElementById('mitraTermin').value = trigger.getAttribute('data-termin') || '0';
+            document.getElementById('mitraLimit').value = trigger.getAttribute('data-limit') || '0';
             title.textContent = 'Edit ' + (tipe === 'supplier' ? 'Supplier' : 'Customer');
             btn.innerHTML = '<i class="bi bi-save me-1"></i> Simpan Perubahan';
         } else {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
-require_role('Admin');
+require_permission('finance.read');
 
 function valid_date_lr(string $value): bool
 {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
-require_role('Admin');
+require_permission('finance.read');
 
 function valid_date_jurnal(string $value): bool
 {
@@ -83,22 +83,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->beginTransaction();
 
             try {
-                $sqlBeli = "INSERT IGNORE INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
-                            SELECT DATE(COALESCE(received_at, updated_at)), 'pembelian', id, no_po,
-                                   CONCAT('Pembayaran pembelian ', no_po), 'keluar', total
-                            FROM pembelian
-                            WHERE status = 'Completed'";
-                $insertedBeli = $pdo->exec($sqlBeli);
-
-                $sqlJual = "INSERT IGNORE INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
-                            SELECT DATE(COALESCE(delivered_at, updated_at)), 'penjualan', id, no_so,
-                                   CONCAT('Penerimaan penjualan ', no_so), 'masuk', total
-                            FROM penjualan
-                            WHERE status = 'Delivered'";
-                $insertedJual = $pdo->exec($sqlJual);
+                $sqlPay = "INSERT IGNORE INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
+                           SELECT b.tanggal, 'pembayaran', b.id,
+                                  CONCAT('PAY/', DATE_FORMAT(b.tanggal, '%Y%m%d'), '/', LPAD(b.id, 4, '0')),
+                                  CONCAT(CASE WHEN b.tipe = 'piutang' THEN 'Penerimaan piutang ' ELSE 'Pembayaran utang ' END,
+                                         COALESCE(pn.invoice_no, pb.no_po, b.id)),
+                                  CASE WHEN b.tipe = 'piutang' THEN 'masuk' ELSE 'keluar' END,
+                                  b.nominal
+                           FROM pembayaran b
+                           LEFT JOIN penjualan pn ON pn.id = b.penjualan_id
+                           LEFT JOIN pembelian pb ON pb.id = b.pembelian_id
+                           LEFT JOIN jurnal_keuangan j ON j.ref_type = 'pembayaran' AND j.ref_id = b.id
+                           WHERE j.id IS NULL";
+                $inserted = $pdo->exec($sqlPay);
 
                 $pdo->commit();
-                set_flash('success', 'Sinkronisasi selesai. ' . ((int) $insertedBeli + (int) $insertedJual) . ' entri baru ditambahkan dari transaksi selesai.');
+                set_flash('success', 'Sinkronisasi selesai. ' . (int) $inserted . ' entri pembayaran baru ditambahkan.');
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
@@ -177,9 +177,12 @@ if (query('export') === 'csv') {
 }
 
 $sumberBadge = [
-    'penjualan' => ['Penjualan', 'success'],
-    'pembelian' => ['Pembelian', 'warning'],
-    'manual'    => ['Manual', 'info'],
+    'pembayaran'       => ['Pembayaran', 'success'],
+    'retur_penjualan'  => ['Retur Penjualan', 'danger'],
+    'retur_pembelian'  => ['Retur Pembelian', 'warning'],
+    'penjualan'        => ['Penjualan', 'success'],
+    'pembelian'        => ['Pembelian', 'warning'],
+    'manual'           => ['Manual', 'info'],
 ];
 
 $page_title = 'Jurnal Keuangan';
@@ -192,7 +195,7 @@ require __DIR__ . '/includes/header.php';
     <div>
         <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Laporan &amp; Keuangan <i class="bi bi-chevron-right"></i> Jurnal</div>
         <h1>Jurnal Keuangan</h1>
-        <p>Arus kas masuk otomatis dari Sales Order selesai dan arus kas keluar dari Purchase Order selesai.</p>
+        <p>Buku kas masuk/keluar dari pembayaran piutang, pembayaran utang, retur, dan entri manual.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-light border" type="button" onclick="window.print()">
@@ -214,7 +217,7 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Kas Masuk</div>
                 <div class="stat-value text-success"><?= rupiah($totalMasuk) ?></div>
-                <div class="stat-hint">Penjualan &amp; entri manual</div>
+                <div class="stat-hint">Piutang, retur &amp; entri manual</div>
             </div>
         </div>
     </div>
@@ -224,7 +227,7 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Kas Keluar</div>
                 <div class="stat-value text-danger"><?= rupiah($totalKeluar) ?></div>
-                <div class="stat-hint">Pembelian &amp; beban</div>
+                <div class="stat-hint">Utang, retur &amp; beban</div>
             </div>
         </div>
     </div>
@@ -268,11 +271,11 @@ require __DIR__ . '/includes/header.php';
                 </form>
             </div>
             <div class="col-lg-4 d-flex justify-content-lg-end">
-                <form method="post" onsubmit="return confirm('Sinkronkan entri jurnal dari semua PO/SO yang sudah selesai? Entri yang sudah ada tidak akan terduplikasi.');">
+                <form method="post" onsubmit="return confirm('Sinkronkan entri jurnal dari semua pembayaran yang belum tercatat? Entri yang sudah ada tidak akan terduplikasi.');">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="sync">
-                    <button type="submit" class="btn btn-light border" title="Ambil ulang dari transaksi selesai">
-                        <i class="bi bi-arrow-repeat me-1"></i> Sinkronkan dari Transaksi
+                    <button type="submit" class="btn btn-light border" title="Ambil ulang dari pembayaran">
+                        <i class="bi bi-arrow-repeat me-1"></i> Sinkronkan Pembayaran
                     </button>
                 </form>
             </div>

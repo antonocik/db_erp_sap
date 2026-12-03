@@ -18,10 +18,23 @@ erDiagram
 
     penjualan ||--|{ penjualan_detail : "penjualan_id"
 
+    pembelian ||--o{ pembayaran : "pembelian_id"
+    penjualan ||--o{ pembayaran : "penjualan_id"
+
+    penjualan ||--o{ retur_penjualan : "penjualan_id"
+    retur_penjualan ||--|{ retur_penjualan_detail : "retur_id"
+    pembelian ||--o{ retur_pembelian : "pembelian_id"
+    retur_pembelian ||--|{ retur_pembelian_detail : "retur_id"
+
+    stock_opname ||--|{ stock_opname_detail : "opname_id"
+
     produk ||--o{ pembelian_detail : "produk_id"
     produk ||--o{ penerimaan_barang_detail : "produk_id"
     produk ||--o{ penjualan_detail : "produk_id"
     produk ||--o{ mutasi_stok : "produk_id"
+    produk ||--o{ retur_penjualan_detail : "produk_id"
+    produk ||--o{ retur_pembelian_detail : "produk_id"
+    produk ||--o{ stock_opname_detail : "produk_id"
 ```
 
 ## Catatan desain
@@ -35,7 +48,21 @@ erDiagram
 - **penjualan → invoice**: nomor invoice disimpan di `penjualan.invoice_no` dan
   dicetak melalui `cetak_invoice.php`; tidak ada tabel invoice terpisah agar alur
   sederhana tetap satu dokumen penjualan.
+- **pembayaran**: menyimpan pembayaran piutang (`penjualan_id`) atau utang
+  (`pembelian_id`); `tipe` menentukan sisi jurnal kas. Nominal boleh sebagian.
+- **retur_penjualan / retur_pembelian**: dokumen retur berstatus Draft/Completed.
+  Saat selesai, stok dan jurnal kas disesuaikan dalam satu transaksi.
+- **stock_opname**: header sesi hitung fisik + detail `stok_sistem`, `stok_fisik`,
+  dan `selisih`. Penyelesaian opname menulis mutasi `opname`.
 - **mutasi_stok**: buku besar persediaan. `ref_type` + `ref_id` bersifat polimorfik
-  (opening, pembelian, penjualan, adjustment) sehingga tidak memakai FK langsung.
+  (opening, pembelian, penjualan, retur_pembelian, retur_penjualan, opname, adjustment)
+  sehingga tidak memakai FK langsung.
 - **jurnal_keuangan**: jurnal kas (cash basis), bukan jurnal akuntansi double-entry.
-  `ref_type` + `ref_id` juga polimorfik; entri manual memakai `ref_id = NULL`.
+  Hanya mencatat pembayaran, retur, dan entri manual. Penjualan/pembelian tidak diposting
+  lagi ke kas agar tidak double-count; keduanya dibaca langsung oleh laporan laba rugi.
+  `ref_type` + `ref_id` polimorfik; entri manual memakai `ref_id = NULL`.
+- **document_sequences**: penomoran dokumen per prefix + periode (YYYYMMDD), dilengkapi
+  pengecekan unik terhadap tabel tujuan agar impor data lama tidak menabrak nomor.
+- **audit_log / login_history**: jejak audit perubahan data dan seluruh percobaan login.
+  `audit_log` menyimpan data lama/baru dalam JSON, tanpa password hash.
+- **schema_migrations**: mencatat migrasi yang sudah dijalankan `database/migrate.php`.

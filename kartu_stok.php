@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
+require_permission('inventory.read');
 
 function valid_date(string $value): bool
 {
@@ -30,7 +31,7 @@ if ($dari > $sampai) {
     [$dari, $sampai] = [$sampai, $dari];
 }
 
-$produkList = $pdo->query('SELECT * FROM produk ORDER BY nama ASC')->fetchAll();
+$produkList = $pdo->query('SELECT * FROM produk WHERE deleted_at IS NULL ORDER BY nama ASC')->fetchAll();
 $produkTerpilih = null;
 foreach ($produkList as $p) {
     if ((int) $p['id'] === $produkId) {
@@ -73,6 +74,9 @@ $refLabel = [
     'opening'    => ['Saldo Awal', 'info'],
     'pembelian'  => ['Pembelian', 'success'],
     'penjualan'  => ['Penjualan', 'danger'],
+    'retur_pembelian' => ['Retur Pembelian', 'warning'],
+    'retur_penjualan' => ['Retur Penjualan', 'info'],
+    'opname'     => ['Stock Opname', 'primary'],
     'adjustment' => ['Penyesuaian', 'warning'],
 ];
 
@@ -86,7 +90,7 @@ require __DIR__ . '/includes/header.php';
     <div>
         <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Laporan <i class="bi bi-chevron-right"></i> Kartu Stok</div>
         <h1>Kartu Stok / Mutasi Persediaan</h1>
-        <p>Riwayat barang masuk dari pembelian dan barang keluar dari penjualan, lengkap dengan saldo berjalan.</p>
+        <p>Riwayat barang masuk/keluar dari pembelian, penjualan, retur, dan opname, lengkap dengan saldo berjalan.</p>
     </div>
     <button type="button" class="btn btn-light border" onclick="window.print()">
         <i class="bi bi-printer me-1"></i> Cetak Laporan

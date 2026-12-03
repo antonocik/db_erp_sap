@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
+require_permission('sales.read');
 
 $id = (int) query('id', 0);
 
@@ -176,6 +177,14 @@ $isNew = query('baru') === '1';
                         <td class="muted pe-3 py-1">Tanggal Kirim</td>
                         <td class="py-1"><?= e(tanggal_id(substr((string) $so['delivered_at'], 0, 10))) ?></td>
                     </tr>
+                    <tr>
+                        <td class="muted pe-3 py-1">Jatuh Tempo</td>
+                        <td class="py-1"><?= e($so['jatuh_tempo'] ? tanggal_id($so['jatuh_tempo']) : '-') ?></td>
+                    </tr>
+                    <tr>
+                        <td class="muted pe-3 py-1">Status Bayar</td>
+                        <td class="py-1 fw-semibold"><?= e($so['status_bayar'] ?? 'Belum Bayar') ?></td>
+                    </tr>
                 </table>
             </div>
         </div>
@@ -218,6 +227,14 @@ $isNew = query('baru') === '1';
             <div class="total-row grand">
                 <span>Total Tagihan</span>
                 <span><?= rupiah($so['total']) ?></span>
+            </div>
+            <div class="total-row">
+                <span class="muted">Sudah dibayar</span>
+                <span><?= rupiah($so['total_dibayar'] ?? 0) ?></span>
+            </div>
+            <div class="total-row fw-bold">
+                <span>Sisa Tagihan</span>
+                <span><?= rupiah(max(0, (float) $so['total'] - (float) ($so['total_dibayar'] ?? 0))) ?></span>
             </div>
         </div>
 

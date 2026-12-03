@@ -16,6 +16,8 @@ verify_csrf();
 
 $username = strtolower(trim((string) post('username', '')));
 $password = (string) post('password', '');
+$ip       = client_ip();
+$agent    = isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 255) : null;
 
 $_SESSION['login_username'] = $username;
 
@@ -24,12 +26,41 @@ if ($username === '' || $password === '') {
     redirect('login.php');
 }
 
-$now         = time();
-$lockedUntil = (int) ($_SESSION['login_locked_until'] ?? 0);
+function catat_login(PDO $pdo, ?int $userId, string $username, ?string $ip, ?string $agent, bool $berhasil, string $alasan = ''): void
+{
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO login_history (user_id, username, ip_address, user_agent, berhasil, alasan)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$userId, $username, $ip, $agent, $berhasil ? 1 : 0, $alasan !== '' ? $alasan : null]);
+    } catch (Throwable) {
+        // Pencatatan login tidak boleh menghalangi proses autentikasi.
+    }
+}
 
-if ($lockedUntil > $now) {
-    $remaining = $lockedUntil - $now;
-    set_flash('danger', 'Terlalu banyak percobaan login. Coba lagi dalam ' . $remaining . ' detik.');
+function login_terkunci(PDO $pdo, string $username, ?string $ip): bool
+{
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*)
+             FROM login_history
+             WHERE berhasil = 0
+               AND username = ?
+               AND ip_address <=> ?
+               AND created_at >= DATE_SUB(NOW(), INTERVAL ' . (int) LOGIN_LOCKOUT_MINUTES . ' MINUTE)'
+        );
+        $stmt->execute([$username, $ip]);
+
+        return (int) $stmt->fetchColumn() >= LOGIN_MAX_ATTEMPTS;
+    } catch (Throwable) {
+        return false;
+    }
+}
+
+if (login_terkunci($pdo, $username, $ip)) {
+    catat_login($pdo, null, $username, $ip, $agent, false, 'locked');
+    set_flash('danger', 'Terlalu banyak percobaan login. Coba lagi dalam ' . LOGIN_LOCKOUT_MINUTES . ' menit.');
     redirect('login.php');
 }
 
@@ -45,15 +76,27 @@ $user = $stmt->fetch();
 $validPassword = $user && password_verify($password, (string) $user['password_hash']);
 
 if (!$validPassword || (int) $user['aktif'] !== 1) {
-    $attempts = (int) ($_SESSION['login_attempts'] ?? 0) + 1;
-    $_SESSION['login_attempts'] = $attempts;
+    catat_login($pdo, $user ? (int) $user['id'] : null, $username, $ip, $agent, false, 'invalid_credentials');
 
-    if ($attempts >= 5) {
-        $_SESSION['login_attempts'] = 0;
-        $_SESSION['login_locked_until'] = $now + 60;
-        set_flash('danger', 'Terlalu banyak percobaan login. Akun dikunci sementara selama 60 detik.');
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*)
+             FROM login_history
+             WHERE berhasil = 0
+               AND username = ?
+               AND ip_address <=> ?
+               AND created_at >= DATE_SUB(NOW(), INTERVAL ' . (int) LOGIN_LOCKOUT_MINUTES . ' MINUTE)'
+        );
+        $stmt->execute([$username, $ip]);
+        $attempts = (int) $stmt->fetchColumn();
+    } catch (Throwable) {
+        $attempts = 1;
+    }
+
+    if ($attempts >= LOGIN_MAX_ATTEMPTS) {
+        set_flash('danger', 'Terlalu banyak percobaan login. Akun dikunci sementara selama ' . LOGIN_LOCKOUT_MINUTES . ' menit.');
     } else {
-        set_flash('danger', 'Username atau password salah. Sisa percobaan: ' . (5 - $attempts) . '.');
+        set_flash('danger', 'Username atau password salah. Sisa percobaan: ' . (LOGIN_MAX_ATTEMPTS - $attempts) . '.');
     }
 
     redirect('login.php');
@@ -67,9 +110,12 @@ if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
     }
 }
 
+catat_login($pdo, (int) $user['id'], $username, $ip, $agent, true, 'ok');
+
 unset($_SESSION['login_attempts'], $_SESSION['login_locked_until'], $_SESSION['login_username']);
 
 session_regenerate_id(true);
+unset($_SESSION['csrf_token']);
 
 $_SESSION['user'] = [
     'id'       => (int) $user['id'],
@@ -80,6 +126,8 @@ $_SESSION['user'] = [
 ];
 $_SESSION['login_time']    = time();
 $_SESSION['last_activity'] = time();
+
+audit_log('login', 'auth', 'users', (int) $user['id'], null, ['username' => $user['username']]);
 
 set_flash('success', 'Selamat datang kembali, ' . $user['nama'] . '!');
 redirect('index.php');

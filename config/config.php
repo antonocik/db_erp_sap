@@ -24,6 +24,8 @@ const APP_VERSION         = '1.0.0';
 const APP_DEBUG           = false; // set true hanya saat development
 const SESSION_IDLE_TIMEOUT = 1800; // detik (30 menit)
 const STOK_MINIMUM        = 10;
+const LOGIN_MAX_ATTEMPTS  = 5;
+const LOGIN_LOCKOUT_MINUTES = 15;
 const APP_COMPANY         = 'PT Sumber Rejeki Abadi';
 const APP_COMPANY_ADDRESS = 'Jl. Raya Industri No. 88, Jakarta Timur 13910';
 const APP_COMPANY_PHONE   = '(021) 555-0188';
@@ -137,12 +139,31 @@ function datetime_id(?string $datetime): string
 function status_badge(string $status): string
 {
     $map = [
-        'Draft'     => 'secondary',
-        'Completed' => 'success',
-        'Delivered' => 'success',
-        'Cancelled' => 'danger',
+        'Draft'              => 'secondary',
+        'Partially Received' => 'warning',
+        'Completed'          => 'success',
+        'Delivered'          => 'success',
+        'Cancelled'          => 'danger',
+        'Closed'             => 'dark',
     ];
     $color = $map[$status] ?? 'secondary';
+
+    return sprintf(
+        '<span class="badge rounded-pill bg-%s-subtle text-%s-emphasis border border-%s-subtle">%s</span>',
+        $color,
+        $color,
+        $color,
+        e($status)
+    );
+}
+
+function payment_badge(string $status): string
+{
+    $color = match ($status) {
+        'Lunas'      => 'success',
+        'Sebagian'   => 'warning',
+        default      => 'danger',
+    };
 
     return sprintf(
         '<span class="badge rounded-pill bg-%s-subtle text-%s-emphasis border border-%s-subtle">%s</span>',
@@ -323,8 +344,160 @@ function require_role(string ...$roles): void
 }
 
 /* ---------------------------------------------------------------------
+|  Permission terpusat (roles.permissions)
+| -------------------------------------------------------------------- */
+
+function role_permissions(): array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+
+    $user = auth_user();
+    if ($user === null) {
+        return $cache = [];
+    }
+
+    global $pdo;
+    $stmt = $pdo->prepare('SELECT permissions FROM roles WHERE nama = ? OR kode = ? LIMIT 1');
+    $stmt->execute([(string) $user['role'], (string) ($user['role'] ?? '')]);
+    $raw = $stmt->fetchColumn();
+    $permissions = $raw ? json_decode((string) $raw, true) : [];
+    $cache = is_array($permissions) ? $permissions : [];
+
+    return $cache;
+}
+
+function can(string $permission): bool
+{
+    if (!is_logged_in()) {
+        return false;
+    }
+    if (has_role('Admin')) {
+        return true;
+    }
+    $permissions = role_permissions();
+
+    return in_array('*', $permissions, true) || in_array($permission, $permissions, true);
+}
+
+function require_permission(string $permission): void
+{
+    require_login();
+    if (!can($permission)) {
+        set_flash('danger', 'Anda tidak memiliki hak akses untuk melakukan aksi tersebut.');
+        redirect('index.php');
+    }
+}
+
+function permission_catalog(): array
+{
+    return [
+        'Master Data' => [
+            'master.produk.manage' => 'Kelola produk & material',
+            'master.mitra.manage'  => 'Kelola supplier & customer',
+        ],
+        'Purchasing' => [
+            'purchasing.read'   => 'Lihat purchase order',
+            'purchasing.create' => 'Buat / hapus purchase order',
+            'purchasing.receive'=> 'Terima barang (goods receipt)',
+            'purchasing.return' => 'Retur pembelian',
+            'purchasing.close'  => 'Tutup / batalkan sisa PO',
+        ],
+        'Sales' => [
+            'sales.read'    => 'Lihat sales order & invoice',
+            'sales.create'  => 'Buat / hapus sales order',
+            'sales.deliver' => 'Proses pengiriman & invoice',
+            'sales.return'  => 'Retur penjualan',
+        ],
+        'Inventory' => [
+            'inventory.read'    => 'Lihat kartu stok',
+            'inventory.receive' => 'Akses penerimaan barang',
+            'inventory.opname'  => 'Stock opname',
+        ],
+        'Keuangan' => [
+            'finance.payment.customer' => 'Pembayaran piutang customer',
+            'finance.payment.supplier' => 'Pembayaran utang supplier',
+            'finance.read'             => 'Jurnal & laporan keuangan',
+        ],
+        'Sistem' => [
+            'retur.read'   => 'Lihat semua retur',
+            'reports.read' => 'Lihat laporan',
+            'user.manage'  => 'Manajemen user & role',
+            'audit.view'   => 'Lihat audit log',
+        ],
+    ];
+}
+
+function client_ip(): ?string
+{
+    return isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 45) : null;
+}
+
+function audit_log(
+    string $aksi,
+    string $modul,
+    ?string $tabel = null,
+    int|string|null $recordId = null,
+    ?array $dataLama = null,
+    ?array $dataBaru = null
+): void {
+    global $pdo;
+    if (!isset($pdo) || !($pdo instanceof PDO)) {
+        return;
+    }
+
+    $user = auth_user();
+    $json = static function (?array $data): ?string {
+        if ($data === null) {
+            return null;
+        }
+        $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return $encoded === false ? null : $encoded;
+    };
+
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO audit_log
+                (user_id, username, aksi, modul, tabel, record_id, data_lama, data_baru, ip_address, user_agent)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $user['id'] ?? null,
+            $user['username'] ?? null,
+            substr($aksi, 0, 40),
+            substr($modul, 0, 60),
+            $tabel ? substr($tabel, 0, 60) : null,
+            $recordId !== null ? substr((string) $recordId, 0, 60) : null,
+            $json($dataLama),
+            $json($dataBaru),
+            client_ip(),
+            isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 255) : null,
+        ]);
+    } catch (Throwable) {
+        // Audit tidak boleh menggagalkan transaksi bisnis.
+    }
+}
+
+/* ---------------------------------------------------------------------
 |  Penomoran dokumen otomatis (PO / SO / Invoice)
 | -------------------------------------------------------------------- */
+
+function next_document_no(PDO $pdo, string $prefix, ?string $tanggal = null, int $padding = 4): string
+{
+    $periode = date('Ymd', strtotime($tanggal ?: 'now'));
+    $stmt = $pdo->prepare(
+        'INSERT INTO document_sequences (prefix, periode, last_number)
+         VALUES (?, ?, LAST_INSERT_ID(1))
+         ON DUPLICATE KEY UPDATE last_number = LAST_INSERT_ID(last_number + 1)'
+    );
+    $stmt->execute([$prefix, $periode]);
+    $sequence = (int) $pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+
+    return $prefix . '/' . $periode . '/' . str_pad((string) $sequence, $padding, '0', STR_PAD_LEFT);
+}
 
 function generate_document_no(PDO $pdo, string $table, string $column, string $prefix): string
 {
@@ -332,22 +505,25 @@ function generate_document_no(PDO $pdo, string $table, string $column, string $p
         'pembelian'         => ['no_po'],
         'penjualan'         => ['no_so', 'invoice_no'],
         'penerimaan_barang' => ['no_gr'],
+        'retur_penjualan'   => ['no_retur'],
+        'retur_pembelian'   => ['no_retur'],
+        'stock_opname'      => ['no_opname'],
     ];
 
     if (!isset($allowed[$table]) || !in_array($column, $allowed[$table], true)) {
         throw new InvalidArgumentException('Tabel/kolom nomor dokumen tidak valid.');
     }
 
-    $pattern = $prefix . '/' . date('Ymd') . '/';
-    $stmt = $pdo->prepare("SELECT $column FROM $table WHERE $column LIKE ? ORDER BY $column DESC LIMIT 1");
-    $stmt->execute([$pattern . '%']);
-    $last = $stmt->fetchColumn();
-    $sequence = 1;
-    if ($last && preg_match('/\/(\d+)$/', (string) $last, $matches)) {
-        $sequence = (int) $matches[1] + 1;
+    $check = $pdo->prepare("SELECT 1 FROM {$table} WHERE {$column} = ? LIMIT 1");
+    for ($attempt = 0; $attempt < 100; $attempt++) {
+        $no = next_document_no($pdo, $prefix);
+        $check->execute([$no]);
+        if (!$check->fetchColumn()) {
+            return $no;
+        }
     }
 
-    return $pattern . str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+    throw new RuntimeException('Gagal membuat nomor dokumen unik untuk ' . $prefix . '.');
 }
 
 function next_mitra_kode(PDO $pdo, string $tipe): string

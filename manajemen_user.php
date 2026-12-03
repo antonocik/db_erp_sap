@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
-require_role('Admin');
+require_permission('user.manage');
 
-$roles = $pdo->query('SELECT id, kode, nama, deskripsi FROM roles ORDER BY id')->fetchAll();
+$roles = $pdo->query('SELECT id, kode, nama, deskripsi, permissions FROM roles ORDER BY id')->fetchAll();
 
 function other_active_admins(PDO $pdo, int $excludeId): int
 {
@@ -97,14 +97,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $params[] = $id;
 
                 $pdo->prepare($sql)->execute($params);
+                $oldSafe = $existing;
+                unset($oldSafe['password_hash']);
+                audit_log('update', 'system_user', 'users', $id, $oldSafe, [
+                    'nama' => $nama, 'username' => $username, 'role_id' => $roleId, 'aktif' => $aktif,
+                ]);
                 set_flash('success', 'Data pengguna "' . $nama . '" berhasil diperbarui.');
             } else {
                 $pdo->prepare(
                     'INSERT INTO users (nama, username, password_hash, role_id, aktif) VALUES (?, ?, ?, ?, ?)'
                 )->execute([$nama, $username, password_hash($password, PASSWORD_DEFAULT), $roleId, $aktif]);
+                audit_log('create', 'system_user', 'users', (int) $pdo->lastInsertId(), null, [
+                    'nama' => $nama, 'username' => $username, 'role_id' => $roleId, 'aktif' => $aktif,
+                ]);
 
                 set_flash('success', 'Pengguna baru "' . $nama . '" berhasil ditambahkan.');
             }
+        } elseif ($action === 'save_permissions') {
+            $roleId = (int) post('role_id', 0);
+            $permissions = post('permissions', []);
+            if (!is_array($permissions)) {
+                $permissions = [];
+            }
+
+            $role = null;
+            foreach ($roles as $r) {
+                if ((int) $r['id'] === $roleId) {
+                    $role = $r;
+                    break;
+                }
+            }
+            if (!$role) {
+                throw new RuntimeException('Role tidak ditemukan.');
+            }
+            if ($role['nama'] === 'Admin') {
+                throw new RuntimeException('Hak akses Admin selalu penuh dan tidak dapat diubah.');
+            }
+
+            $valid = [];
+            foreach (permission_catalog() as $items) {
+                foreach (array_keys($items) as $permission) {
+                    $valid[$permission] = true;
+                }
+            }
+            $clean = [];
+            foreach ($permissions as $permission) {
+                if (is_string($permission) && isset($valid[$permission])) {
+                    $clean[] = $permission;
+                }
+            }
+            $clean = array_values(array_unique($clean));
+            sort($clean);
+
+            $pdo->prepare('UPDATE roles SET permissions = ? WHERE id = ?')
+                ->execute([json_encode($clean, JSON_UNESCAPED_UNICODE), $roleId]);
+            audit_log('update', 'system_role', 'roles', $roleId, [
+                'permissions' => json_decode((string) $role['permissions'], true),
+            ], ['permissions' => $clean]);
+
+            set_flash('success', 'Hak akses role "' . $role['nama'] . '" berhasil diperbarui.');
         } elseif ($action === 'toggle') {
             $id = (int) post('id', 0);
 
@@ -124,6 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $newStatus = (int) $target['aktif'] === 1 ? 0 : 1;
             $pdo->prepare('UPDATE users SET aktif = ? WHERE id = ?')->execute([$newStatus, $id]);
+            audit_log('toggle', 'system_user', 'users', $id, ['aktif' => (int) $target['aktif']], ['aktif' => $newStatus]);
 
             set_flash('success', 'Akun "' . $target['nama'] . '" ' . ($newStatus ? 'diaktifkan' : 'dinonaktifkan') . '.');
         } elseif ($action === 'delete') {
@@ -145,6 +197,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
+            audit_log('delete', 'system_user', 'users', $id, $target, null);
             set_flash('success', 'Pengguna "' . $target['nama'] . '" berhasil dihapus.');
         } else {
             throw new RuntimeException('Aksi tidak dikenali.');
@@ -299,6 +352,123 @@ require __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<div class="card mt-3">
+    <div class="card-header">
+        <h6><i class="bi bi-shield-lock me-1 text-primary"></i> Hak Akses Role</h6>
+        <span class="sub">Atur izin granular per role</span>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Role</th>
+                        <th>Deskripsi</th>
+                        <th>Izin</th>
+                        <th class="text-end no-sort">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php
+                    $catalogLabels = [];
+                    foreach (permission_catalog() as $items) {
+                        foreach ($items as $permission => $label) {
+                            $catalogLabels[$permission] = $label;
+                        }
+                    }
+                    ?>
+                    <?php foreach ($roles as $r): ?>
+                        <?php
+                        $rolePerms = json_decode((string) $r['permissions'], true);
+                        if (!is_array($rolePerms)) {
+                            $rolePerms = [];
+                        }
+                        ?>
+                        <tr>
+                            <td>
+                                <div class="cell-title"><?= e($r['nama']) ?></div>
+                                <div class="cell-sub mono"><?= e($r['kode']) ?></div>
+                            </td>
+                            <td class="text-muted" style="max-width:320px"><?= e($r['deskripsi'] ?: '-') ?></td>
+                            <td>
+                                <?php if (in_array('*', $rolePerms, true)): ?>
+                                    <span class="badge rounded-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">Akses penuh</span>
+                                <?php elseif (!$rolePerms): ?>
+                                    <span class="text-muted small">Tidak ada izin</span>
+                                <?php else: ?>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <?php foreach ($rolePerms as $permission): ?>
+                                            <span class="badge rounded-pill bg-light text-dark border" title="<?= e($permission) ?>">
+                                                <?= e($catalogLabels[$permission] ?? $permission) ?>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </td>
+                            <td class="text-end">
+                                <?php if ($r['nama'] !== 'Admin'): ?>
+                                    <button type="button" class="btn btn-light border btn-sm"
+                                            data-bs-toggle="modal" data-bs-target="#modalRolePermissions"
+                                            data-role-id="<?= (int) $r['id'] ?>"
+                                            data-role-name="<?= e($r['nama']) ?>"
+                                            data-permissions="<?= e($r['permissions'] ?: '[]') ?>">
+                                        <i class="bi bi-sliders me-1"></i> Atur
+                                    </button>
+                                <?php else: ?>
+                                    <span class="text-muted small">Terkunci</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalRolePermissions" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <form class="modal-content" method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="save_permissions">
+            <input type="hidden" name="role_id" id="permissionRoleId" value="">
+            <div class="modal-header">
+                <h5 class="modal-title" id="permissionTitle">Atur Hak Akses</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 px-3" style="font-size:12.5px">
+                    Perubahan berlaku pada pengecekan izin di seluruh halaman. Admin selalu memiliki akses penuh.
+                </div>
+                <?php foreach (permission_catalog() as $group => $items): ?>
+                    <div class="mb-3">
+                        <div class="fw-semibold mb-2"><?= e($group) ?></div>
+                        <div class="row g-2">
+                            <?php foreach ($items as $permission => $label): ?>
+                                <div class="col-md-6">
+                                    <div class="form-check">
+                                        <input class="form-check-input role-permission" type="checkbox"
+                                               name="permissions[]" value="<?= e($permission) ?>"
+                                               id="perm-<?= e(str_replace('.', '-', $permission)) ?>">
+                                        <label class="form-check-label" for="perm-<?= e(str_replace('.', '-', $permission)) ?>">
+                                            <?= e($label) ?>
+                                            <span class="d-block cell-sub mono"><?= e($permission) ?></span>
+                                        </label>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1"></i> Simpan Izin</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="modal fade" id="modalUser" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <form class="modal-content" method="post" id="formUser" autocomplete="off">
@@ -407,6 +577,33 @@ $page_scripts = <<<'JS'
         }
 
         updateRoleHint();
+    });
+})();
+
+(function () {
+    var modal = document.getElementById('modalRolePermissions');
+    if (!modal) return;
+
+    var title = document.getElementById('permissionTitle');
+    var roleId = document.getElementById('permissionRoleId');
+
+    modal.addEventListener('show.bs.modal', function (event) {
+        var trigger = event.relatedTarget;
+        if (!trigger) return;
+
+        roleId.value = trigger.getAttribute('data-role-id');
+        title.textContent = 'Hak Akses · ' + trigger.getAttribute('data-role-name');
+
+        var permissions = [];
+        try {
+            permissions = JSON.parse(trigger.getAttribute('data-permissions') || '[]');
+        } catch (e) {
+            permissions = [];
+        }
+
+        modal.querySelectorAll('.role-permission').forEach(function (checkbox) {
+            checkbox.checked = permissions.indexOf(checkbox.value) !== -1;
+        });
     });
 })();
 JS;

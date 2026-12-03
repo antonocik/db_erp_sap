@@ -1,8 +1,9 @@
 # AGENTS.md — db_erp_sap
 
 ## Project
-Native PHP 8.0+ / PDO / MySQL ERP for inventory: master produk, mitra, PO, SO, kartu stok,
-jurnal kas, laba rugi, user management. Bootstrap 5 + DataTables via CDN. No Composer/npm.
+Native PHP 8.0+ / PDO / MySQL ERP for inventory: master produk, mitra, PO (partial receipt),
+SO, pembayaran, retur, stock opname, kartu stok, jurnal kas, laba rugi, audit log, user/role
+management. Bootstrap 5 + DataTables via CDN. No Composer/npm.
 
 ## Local setup
 ```bash
@@ -16,7 +17,8 @@ php -S 0.0.0.0:8000
 
 ## Conventions
 - Every page starts with `require_once __DIR__ . '/config/config.php'; require_login();`
-  (admin-only pages also call `require_role('Admin')`).
+  then `require_permission('<perm>')` where relevant. Admin bypasses all permission checks.
+- Permission catalog lives in `permission_catalog()`; role permissions are JSON in `roles.permissions`.
 - Layout: set `$page_title`, `$active`, then `require __DIR__ . '/includes/header.php'`;
   close with `require __DIR__ . '/includes/footer.php'`. Page JS is assigned to `$page_scripts`
   as a nowdoc before footer.
@@ -29,29 +31,35 @@ php -S 0.0.0.0:8000
 ## Data model invariants
 - `produk.stok` is the current balance; every change also inserts `mutasi_stok`
   with the resulting `stok_akhir`. Never update stock without a ledger row.
-- PO Draft -> Completed on goods receipt: increases stock, writes ledger (`ref_type='pembelian'`),
-  posts `jurnal_keuangan` (jenis `keluar`). Completed POs are immutable.
+- PO Draft -> Partially Received -> Completed on goods receipt: each receipt increases stock,
+  writes ledger (`ref_type='pembelian'`), posts journal (`keluar`). Completed/Closed POs are immutable.
+- `pembayaran` recalculates `total_dibayar` + `status_bayar` and posts journal for each payment.
 - SO Draft -> Delivered on delivery: validates stock with row locks, decreases stock, writes ledger
   (`ref_type='penjualan'`), sets `invoice_no`, posts journal (`masuk`). Insufficient stock aborts.
 - `penjualan_detail.hpp` is the cost snapshot at delivery (used by laba rugi).
-- Document numbers: `PO/YYYYMMDD/0001`, `SO/YYYYMMDD/0001`, `INV/YYYYMMDD/0001`
-  via `generate_document_no()` (whitelisted table/column).
+- Retur and opname adjust stock + ledger + journal in one transaction.
+- Document numbers: `PO/`, `SO/`, `INV/`, `GR/`, `PAY/`, `RJ/`, `RB/`, `OPN/` + `YYYYMMDD/0001`
+  via `generate_document_no()`; it retries until unique against the destination table.
+- `audit_log` records auth + data changes; never put password hashes in audit payloads.
 - `jurnal_keuangan` has UNIQUE `(ref_type, ref_id)`; manual entries use `ref_id NULL`.
 
 ## Access matrix (enforced server-side)
-- Admin: everything.
-- Staff Gudang: receive PO, deliver SO, read masters/ledger.
-- Staff Purchasing: manage produk/mitra, create PO.
-- Staff Sales: manage mitra, create SO, deliver SO.
+- Admin: everything (including finance/user/audit).
+- Staff Gudang: inventory read/receive/opname, sales read/deliver, purchasing read.
+- Staff Purchasing: manage produk/mitra, PO create/receive/return, supplier payment, inventory read.
+- Staff Sales: manage mitra, SO create/deliver/return, customer payment, inventory read.
+- Override role permissions via Manajemen User -> Hak Akses Role (Admin).
 
 ## Gotchas
 - `APP_DEBUG` in `config/config.php` controls whether DB error details are shown; default false.
 - Login is split: `login.php` renders the form, `proses_login.php` verifies POST + password_verify.
   Sessions expire after `SESSION_IDLE_TIMEOUT` (30 minutes) and failed logins are throttled.
-- `STOK_MINIMUM` (default 10) drives low-stock warnings on dashboard and produk.
+- Low-stock warnings use each product's `stok_minimum` (fallback `STOK_MINIMUM`).
 - Do not use `mb_*` functions (mbstring may be disabled); `name_initials()` is ASCII-safe.
 - `config/database.php` reads env vars for credentials; defaults match XAMPP/Laragon.
 - Pages use relative links; app can live in any subdirectory.
 - Print layouts: `cetak_invoice.php` is standalone; reports use `@media print` in `assets/css/style.css`.
 - Test data comes from `database/db_erp_sap.sql`; re-import to reset. Seed dates are relative to
   CURDATE()/NOW(), so dashboard and current-month reports always have data after import.
+- Existing installs run `php database/migrate.php`; new installs just import the SQL file.
+- Local DB in this environment: `DB_USER=erp DB_PASS=erp123` for CLI commands.

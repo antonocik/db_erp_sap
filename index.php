@@ -25,27 +25,48 @@ $totalPembelianBulan = (float) $pdo->query(
        AND DATE(received_at) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
 )->fetchColumn();
 
-$totalProduk = (int) $pdo->query('SELECT COUNT(*) FROM produk')->fetchColumn();
-$nilaiStok   = (float) $pdo->query('SELECT COALESCE(SUM(stok * harga_beli), 0) FROM produk')->fetchColumn();
+$totalProduk = (int) $pdo->query('SELECT COUNT(*) FROM produk WHERE deleted_at IS NULL AND aktif = 1')->fetchColumn();
+$nilaiStok   = (float) $pdo->query('SELECT COALESCE(SUM(stok * harga_beli), 0) FROM produk WHERE deleted_at IS NULL AND aktif = 1')->fetchColumn();
 
 $stokMenipisCount = (int) $pdo->query(
-    'SELECT COUNT(*) FROM produk WHERE stok <= ' . STOK_MINIMUM
+    'SELECT COUNT(*) FROM produk WHERE deleted_at IS NULL AND aktif = 1 AND stok <= stok_minimum'
 )->fetchColumn();
 
 $stokMenipis = $pdo->query(
     'SELECT * FROM produk
-     WHERE stok <= ' . STOK_MINIMUM . '
-     ORDER BY stok ASC, nama ASC
+     WHERE deleted_at IS NULL AND aktif = 1 AND stok <= stok_minimum
+     ORDER BY (stok - stok_minimum) ASC, nama ASC
      LIMIT 5'
 )->fetchAll();
 
 $poDraft = (int) $pdo->query("SELECT COUNT(*) FROM pembelian WHERE status = 'Draft'")->fetchColumn();
+$poPartial = (int) $pdo->query("SELECT COUNT(*) FROM pembelian WHERE status = 'Partially Received'")->fetchColumn();
 $soDraft = (int) $pdo->query("SELECT COUNT(*) FROM penjualan WHERE status = 'Draft'")->fetchColumn();
+
+$totalPiutang = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total - total_dibayar), 0) FROM penjualan
+     WHERE status = 'Delivered' AND status_bayar <> 'Lunas'"
+)->fetchColumn();
+$totalUtang = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total - total_dibayar), 0) FROM pembelian
+     WHERE status = 'Completed' AND status_bayar <> 'Lunas'"
+)->fetchColumn();
+$piutangJatuhTempo = (int) $pdo->query(
+    "SELECT COUNT(*) FROM penjualan
+     WHERE status = 'Delivered' AND status_bayar <> 'Lunas'
+       AND jatuh_tempo IS NOT NULL AND jatuh_tempo < CURDATE()"
+)->fetchColumn();
+$utangJatuhTempo = (int) $pdo->query(
+    "SELECT COUNT(*) FROM pembelian
+     WHERE status = 'Completed' AND status_bayar <> 'Lunas'
+       AND jatuh_tempo IS NOT NULL AND jatuh_tempo < CURDATE()"
+)->fetchColumn();
 
 $mutasiTerakhir = $pdo->query(
     'SELECT m.*, p.kode, p.nama, p.satuan
      FROM mutasi_stok m
      JOIN produk p ON p.id = m.produk_id
+     WHERE p.deleted_at IS NULL
      ORDER BY m.tanggal DESC, m.id DESC
      LIMIT 8'
 )->fetchAll();
@@ -80,12 +101,12 @@ require __DIR__ . '/includes/header.php';
         <p>Selamat datang kembali, <?= e(auth_user()['nama']) ?>. Pantau arus penjualan, pembelian, dan kesehatan stok hari ini.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
-        <?php if (has_role('Admin', 'Staff Purchasing')): ?>
+        <?php if (can('purchasing.create')): ?>
             <a href="pembelian.php?mode=create" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1"></i> Buat PO
             </a>
         <?php endif; ?>
-        <?php if (has_role('Admin', 'Staff Sales')): ?>
+        <?php if (can('sales.create')): ?>
             <a href="penjualan.php?mode=create" class="btn btn-soft">
                 <i class="bi bi-plus-lg me-1"></i> Buat SO
             </a>
@@ -98,8 +119,7 @@ require __DIR__ . '/includes/header.php';
         <i class="bi bi-exclamation-triangle-fill fs-5"></i>
         <div class="flex-grow-1">
             <strong>Peringatan stok menipis.</strong>
-            <?= number_format($stokMenipisCount, 0, ',', '.') ?> produk berada pada atau di bawah batas
-            <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit.
+            <?= number_format($stokMenipisCount, 0, ',', '.') ?> produk berada pada atau di bawah batas stok minimumnya.
             <a href="produk.php" class="alert-link">Kelola produk</a>
         </div>
     </div>
@@ -127,7 +147,7 @@ require __DIR__ . '/includes/header.php';
                 <div class="stat-value"><?= rupiah($totalPembelian) ?></div>
                 <div class="stat-hint">
                     Bulan ini <?= rupiah($totalPembelianBulan) ?> &middot;
-                    <?= number_format($poDraft, 0, ',', '.') ?> PO draft
+                    <?= number_format($poDraft + $poPartial, 0, ',', '.') ?> PO terbuka
                 </div>
             </div>
         </div>
@@ -148,9 +168,52 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Stok Menipis</div>
                 <div class="stat-value"><?= number_format($stokMenipisCount, 0, ',', '.') ?></div>
-                <div class="stat-hint">Ambang &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit</div>
+                <div class="stat-hint">Ambang stok minimum per produk</div>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <a href="pembayaran.php?tipe=piutang" class="stat-card text-decoration-none h-100">
+            <div class="stat-icon green"><i class="bi bi-arrow-down-left"></i></div>
+            <div>
+                <div class="stat-label">Piutang Usaha</div>
+                <div class="stat-value"><?= rupiah($totalPiutang) ?></div>
+                <div class="stat-hint"><?= $piutangJatuhTempo ?> dokumen jatuh tempo</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-xl-3">
+        <a href="pembayaran.php?tipe=utang" class="stat-card text-decoration-none h-100">
+            <div class="stat-icon amber"><i class="bi bi-arrow-up-right"></i></div>
+            <div>
+                <div class="stat-label">Utang Usaha</div>
+                <div class="stat-value"><?= rupiah($totalUtang) ?></div>
+                <div class="stat-hint"><?= $utangJatuhTempo ?> dokumen jatuh tempo</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-xl-3">
+        <a href="pembelian.php" class="stat-card text-decoration-none h-100">
+            <div class="stat-icon blue"><i class="bi bi-truck"></i></div>
+            <div>
+                <div class="stat-label">PO Terbuka</div>
+                <div class="stat-value"><?= number_format($poDraft + $poPartial, 0, ',', '.') ?></div>
+                <div class="stat-hint"><?= $poPartial ?> menunggu sisa kirim</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-xl-3">
+        <a href="penjualan.php" class="stat-card text-decoration-none h-100">
+            <div class="stat-icon violet"><i class="bi bi-receipt"></i></div>
+            <div>
+                <div class="stat-label">SO Draft</div>
+                <div class="stat-value"><?= number_format($soDraft, 0, ',', '.') ?></div>
+                <div class="stat-hint">Belum diproses kirim</div>
+            </div>
+        </a>
     </div>
 </div>
 
@@ -200,9 +263,7 @@ require __DIR__ . '/includes/header.php';
         <div class="card h-100">
             <div class="card-header">
                 <h6><i class="bi bi-exclamation-triangle me-1 text-warning"></i> Peringatan Stok Menipis</h6>
-                <span class="ms-auto badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                    &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?>
-                </span>
+                <a href="stock_opname.php" class="ms-auto btn btn-sm btn-light border">Opname</a>
             </div>
             <div class="card-body pt-2">
                 <?php if (!$stokMenipis): ?>

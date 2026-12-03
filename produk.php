@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 require_login();
 
-$canManage = has_role('Admin', 'Staff Purchasing');
+$canManage = can('master.produk.manage');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -19,13 +19,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         if ($action === 'save') {
-            $id        = (int) post('id', 0);
-            $kode      = strtoupper(trim((string) post('kode', '')));
-            $nama      = trim((string) post('nama', ''));
-            $satuan    = (string) post('satuan', 'PCS');
-            $hargaBeli = (float) post('harga_beli', 0);
-            $hargaJual = (float) post('harga_jual', 0);
-            $stok      = (float) post('stok', 0);
+            $id          = (int) post('id', 0);
+            $kode        = strtoupper(trim((string) post('kode', '')));
+            $barcode     = trim((string) post('barcode', ''));
+            $nama        = trim((string) post('nama', ''));
+            $kategori    = trim((string) post('kategori', ''));
+            $satuan      = (string) post('satuan', 'PCS');
+            $hargaBeli   = (float) post('harga_beli', 0);
+            $hargaJual   = (float) post('harga_jual', 0);
+            $stok        = (float) post('stok', 0);
+            $stokMinimum = (float) post('stok_minimum', STOK_MINIMUM);
+            $stokMaksimum = post('stok_maksimum') !== null && post('stok_maksimum') !== ''
+                ? (float) post('stok_maksimum') : null;
+            $lokasiRak   = trim((string) post('lokasi_rak', ''));
+            $aktif       = post('aktif') === '0' ? 0 : 1;
 
             if ($kode === '' || $nama === '') {
                 throw new RuntimeException('Kode material dan nama produk wajib diisi.');
@@ -33,8 +40,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($satuan, ['PCS', 'KG', 'BOX'], true)) {
                 throw new RuntimeException('Satuan tidak valid.');
             }
-            if ($hargaBeli < 0 || $hargaJual < 0 || $stok < 0) {
-                throw new RuntimeException('Harga dan stok tidak boleh bernilai negatif.');
+            if ($hargaBeli < 0 || $hargaJual < 0 || $stok < 0 || $stokMinimum < 0) {
+                throw new RuntimeException('Harga, stok, dan stok minimum tidak boleh bernilai negatif.');
+            }
+            if ($stokMaksimum !== null && $stokMaksimum < $stokMinimum) {
+                throw new RuntimeException('Stok maksimum tidak boleh lebih kecil dari stok minimum.');
             }
 
             $check = $pdo->prepare('SELECT id FROM produk WHERE kode = ? AND id <> ? LIMIT 1');
@@ -55,8 +65,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $pdo->prepare(
-                        'UPDATE produk SET kode = ?, nama = ?, satuan = ?, harga_beli = ?, harga_jual = ?, stok = ? WHERE id = ?'
-                    )->execute([$kode, $nama, $satuan, $hargaBeli, $hargaJual, $stok, $id]);
+                        'UPDATE produk
+                         SET kode = ?, barcode = ?, nama = ?, kategori = ?, satuan = ?,
+                             harga_beli = ?, harga_jual = ?, stok = ?, stok_minimum = ?,
+                             stok_maksimum = ?, lokasi_rak = ?, aktif = ?
+                         WHERE id = ?'
+                    )->execute([
+                        $kode, $barcode !== '' ? $barcode : null, $nama,
+                        $kategori !== '' ? $kategori : null, $satuan, $hargaBeli, $hargaJual,
+                        $stok, $stokMinimum, $stokMaksimum,
+                        $lokasiRak !== '' ? $lokasiRak : null, $aktif, $id,
+                    ]);
 
                     $selisih = $stok - (float) $old['stok'];
                     if (abs($selisih) > 0.0001) {
@@ -73,11 +92,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ]);
                     }
 
+                    audit_log('update', 'master_produk', 'produk', $id, $old, [
+                        'kode' => $kode, 'barcode' => $barcode, 'nama' => $nama,
+                        'kategori' => $kategori, 'satuan' => $satuan,
+                        'harga_beli' => $hargaBeli, 'harga_jual' => $hargaJual,
+                        'stok' => $stok, 'stok_minimum' => $stokMinimum,
+                        'stok_maksimum' => $stokMaksimum, 'lokasi_rak' => $lokasiRak,
+                        'aktif' => $aktif,
+                    ]);
+
                     set_flash('success', 'Produk "' . $nama . '" berhasil diperbarui.');
                 } else {
                     $pdo->prepare(
-                        'INSERT INTO produk (kode, nama, satuan, harga_beli, harga_jual, stok) VALUES (?, ?, ?, ?, ?, ?)'
-                    )->execute([$kode, $nama, $satuan, $hargaBeli, $hargaJual, $stok]);
+                        'INSERT INTO produk
+                            (kode, barcode, nama, kategori, satuan, harga_beli, harga_jual, stok,
+                             stok_minimum, stok_maksimum, lokasi_rak, aktif)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    )->execute([
+                        $kode, $barcode !== '' ? $barcode : null, $nama,
+                        $kategori !== '' ? $kategori : null, $satuan, $hargaBeli, $hargaJual,
+                        $stok, $stokMinimum, $stokMaksimum,
+                        $lokasiRak !== '' ? $lokasiRak : null, $aktif,
+                    ]);
                     $newId = (int) $pdo->lastInsertId();
 
                     if ($stok > 0) {
@@ -87,6 +123,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                              VALUES (NOW(), ?, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal produk baru', ?, 0, ?)"
                         )->execute([$newId, $stok, $stok]);
                     }
+
+                    audit_log('create', 'master_produk', 'produk', $newId, null, [
+                        'kode' => $kode, 'barcode' => $barcode, 'nama' => $nama,
+                        'kategori' => $kategori, 'satuan' => $satuan,
+                        'harga_beli' => $hargaBeli, 'harga_jual' => $hargaJual,
+                        'stok' => $stok, 'stok_minimum' => $stokMinimum,
+                        'stok_maksimum' => $stokMaksimum, 'lokasi_rak' => $lokasiRak,
+                        'aktif' => $aktif,
+                    ]);
 
                     set_flash('success', 'Produk baru "' . $nama . '" berhasil ditambahkan.');
                 }
@@ -112,15 +157,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Produk tidak dapat dihapus karena sudah dipakai pada transaksi pembelian/penjualan.');
             }
 
-            $stmt = $pdo->prepare('SELECT nama FROM produk WHERE id = ?');
+            $stmt = $pdo->prepare('SELECT * FROM produk WHERE id = ? AND deleted_at IS NULL');
             $stmt->execute([$id]);
-            $nama = $stmt->fetchColumn();
-            if ($nama === false) {
+            $old = $stmt->fetch();
+            if (!$old) {
                 throw new RuntimeException('Produk tidak ditemukan.');
             }
 
-            $pdo->prepare('DELETE FROM produk WHERE id = ?')->execute([$id]);
-            set_flash('success', 'Produk "' . $nama . '" berhasil dihapus.');
+            $pdo->prepare('UPDATE produk SET aktif = 0, deleted_at = NOW() WHERE id = ?')->execute([$id]);
+            audit_log('delete', 'master_produk', 'produk', $id, $old, ['deleted_at' => date('Y-m-d H:i:s')]);
+            set_flash('success', 'Produk "' . $old['nama'] . '" berhasil dihapus.');
         } else {
             throw new RuntimeException('Aksi tidak dikenali.');
         }
@@ -131,14 +177,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('produk.php');
 }
 
-$produkList = $pdo->query('SELECT * FROM produk ORDER BY nama ASC')->fetchAll();
+$produkList = $pdo->query('SELECT * FROM produk WHERE deleted_at IS NULL ORDER BY nama ASC')->fetchAll();
 
 $totalProduk = count($produkList);
 $nilaiStok   = 0.0;
 $stokMenipis = 0;
 foreach ($produkList as $p) {
     $nilaiStok += (float) $p['stok'] * (float) $p['harga_beli'];
-    if ((float) $p['stok'] <= STOK_MINIMUM) {
+    if ((float) $p['stok'] <= (float) ($p['stok_minimum'] ?? STOK_MINIMUM)) {
         $stokMenipis++;
     }
 }
@@ -189,7 +235,7 @@ require __DIR__ . '/includes/header.php';
             <div>
                 <div class="stat-label">Stok Menipis</div>
                 <div class="stat-value"><?= number_format($stokMenipis, 0, ',', '.') ?></div>
-                <div class="stat-hint">Stok &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit</div>
+                <div class="stat-hint">Stok &le; batas minimum produk</div>
             </div>
         </div>
     </div>
@@ -218,10 +264,13 @@ require __DIR__ . '/includes/header.php';
                     <?php foreach ($produkList as $p): ?>
                         <?php
                         $stok = (float) $p['stok'];
+                        $stokMinimum = (float) ($p['stok_minimum'] ?? STOK_MINIMUM);
                         if ($stok <= 0) {
                             $statusHtml = '<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">Habis</span>';
-                        } elseif ($stok <= STOK_MINIMUM) {
+                        } elseif ($stok <= $stokMinimum) {
                             $statusHtml = '<span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">Menipis</span>';
+                        } elseif (!(int) $p['aktif']) {
+                            $statusHtml = '<span class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">Nonaktif</span>';
                         } else {
                             $statusHtml = '<span class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle">Tersedia</span>';
                         }
@@ -229,7 +278,11 @@ require __DIR__ . '/includes/header.php';
                         <tr>
                             <td>
                                 <div class="cell-title"><?= e($p['nama']) ?></div>
-                                <div class="cell-sub mono"><?= e($p['kode']) ?></div>
+                                <div class="cell-sub mono">
+                                    <?= e($p['kode']) ?>
+                                    <?php if (!empty($p['barcode'])): ?> · <?= e($p['barcode']) ?><?php endif; ?>
+                                    <?php if (!empty($p['kategori'])): ?> · <?= e($p['kategori']) ?><?php endif; ?>
+                                </div>
                             </td>
                             <td><span class="badge rounded-pill bg-light text-dark border"><?= e($p['satuan']) ?></span></td>
                             <td class="text-end money" data-order="<?= (float) $p['harga_beli'] ?>"><?= rupiah($p['harga_beli']) ?></td>
@@ -243,11 +296,17 @@ require __DIR__ . '/includes/header.php';
                                                 data-bs-toggle="modal" data-bs-target="#modalProduk" data-mode="edit"
                                                 data-id="<?= (int) $p['id'] ?>"
                                                 data-kode="<?= e($p['kode']) ?>"
+                                                data-barcode="<?= e($p['barcode'] ?? '') ?>"
                                                 data-nama="<?= e($p['nama']) ?>"
+                                                data-kategori="<?= e($p['kategori'] ?? '') ?>"
                                                 data-satuan="<?= e($p['satuan']) ?>"
                                                 data-harga-beli="<?= (float) $p['harga_beli'] ?>"
                                                 data-harga-jual="<?= (float) $p['harga_jual'] ?>"
-                                                data-stok="<?= (float) $p['stok'] ?>">
+                                                data-stok="<?= (float) $p['stok'] ?>"
+                                                data-stok-minimum="<?= (float) ($p['stok_minimum'] ?? STOK_MINIMUM) ?>"
+                                                data-stok-maksimum="<?= $p['stok_maksimum'] !== null ? (float) $p['stok_maksimum'] : '' ?>"
+                                                data-lokasi-rak="<?= e($p['lokasi_rak'] ?? '') ?>"
+                                                data-aktif="<?= (int) $p['aktif'] ?>">
                                             <i class="bi bi-pencil-square"></i>
                                         </button>
                                         <form method="post" class="d-inline"
@@ -285,13 +344,23 @@ require __DIR__ . '/includes/header.php';
 
             <div class="modal-body">
                 <div class="row g-3">
-                    <div class="col-md-5">
+                    <div class="col-md-4">
                         <label class="form-label required" for="produkKode">Kode Material (SKU)</label>
                         <input type="text" class="form-control" id="produkKode" name="kode" maxlength="30"
                                placeholder="contoh: SKU-006" required>
                         <div class="form-text">Kode unik, tidak boleh sama antar produk.</div>
                     </div>
-                    <div class="col-md-7">
+                    <div class="col-md-4">
+                        <label class="form-label" for="produkBarcode">Barcode</label>
+                        <input type="text" class="form-control" id="produkBarcode" name="barcode" maxlength="50"
+                               placeholder="opsional">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="produkKategori">Kategori</label>
+                        <input type="text" class="form-control" id="produkKategori" name="kategori" maxlength="60"
+                               placeholder="contoh: ATK">
+                    </div>
+                    <div class="col-12">
                         <label class="form-label required" for="produkNama">Nama Produk</label>
                         <input type="text" class="form-control" id="produkNama" name="nama" maxlength="150"
                                placeholder="contoh: Kertas A4 80 gsm" required>
@@ -325,10 +394,32 @@ require __DIR__ . '/includes/header.php';
                         <input type="number" class="form-control" id="produkStok" name="stok"
                                min="0" step="0.01" value="0" required>
                     </div>
-                    <div class="col-md-8 d-flex align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label required" for="produkStokMinimum">Stok Minimum</label>
+                        <input type="number" class="form-control" id="produkStokMinimum" name="stok_minimum"
+                               min="0" step="0.01" value="<?= STOK_MINIMUM ?>" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="produkStokMaksimum">Stok Maksimum</label>
+                        <input type="number" class="form-control" id="produkStokMaksimum" name="stok_maksimum"
+                               min="0" step="0.01" placeholder="opsional">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="produkLokasiRak">Lokasi Rak</label>
+                        <input type="text" class="form-control" id="produkLokasiRak" name="lokasi_rak"
+                               maxlength="50" placeholder="contoh: A-01">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="produkAktif">Status</label>
+                        <select class="form-select" id="produkAktif" name="aktif">
+                            <option value="1">Aktif</option>
+                            <option value="0">Nonaktif</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
                         <div class="alert alert-info py-2 px-3 mb-0 w-100" style="font-size:12px">
                             <i class="bi bi-info-circle me-1"></i>
-                            Perubahan stok lewat form ini otomatis tercatat sebagai penyesuaian (adjustment) pada kartu stok.
+                            Perubahan stok manual tercatat sebagai adjustment pada kartu stok.
                         </div>
                     </div>
                 </div>
@@ -362,17 +453,29 @@ $page_scripts = <<<'JS'
         form.reset();
         document.getElementById('produkId').value = '';
         document.getElementById('produkStok').value = '0';
+        document.getElementById('produkStokMinimum').value = '<?= STOK_MINIMUM ?>';
+        document.getElementById('produkStokMaksimum').value = '';
+        document.getElementById('produkBarcode').value = '';
+        document.getElementById('produkKategori').value = '';
+        document.getElementById('produkLokasiRak').value = '';
+        document.getElementById('produkAktif').value = '1';
         document.getElementById('produkHargaBeli').value = '0';
         document.getElementById('produkHargaJual').value = '0';
 
         if (isEdit) {
             document.getElementById('produkId').value = trigger.getAttribute('data-id');
             document.getElementById('produkKode').value = trigger.getAttribute('data-kode');
+            document.getElementById('produkBarcode').value = trigger.getAttribute('data-barcode');
             document.getElementById('produkNama').value = trigger.getAttribute('data-nama');
+            document.getElementById('produkKategori').value = trigger.getAttribute('data-kategori');
             document.getElementById('produkSatuan').value = trigger.getAttribute('data-satuan');
             document.getElementById('produkHargaBeli').value = trigger.getAttribute('data-harga-beli');
             document.getElementById('produkHargaJual').value = trigger.getAttribute('data-harga-jual');
             document.getElementById('produkStok').value = trigger.getAttribute('data-stok');
+            document.getElementById('produkStokMinimum').value = trigger.getAttribute('data-stok-minimum');
+            document.getElementById('produkStokMaksimum').value = trigger.getAttribute('data-stok-maksimum');
+            document.getElementById('produkLokasiRak').value = trigger.getAttribute('data-lokasi-rak');
+            document.getElementById('produkAktif').value = trigger.getAttribute('data-aktif');
             title.textContent = 'Edit Produk';
             btn.innerHTML = '<i class="bi bi-save me-1"></i> Simpan Perubahan';
         } else {
