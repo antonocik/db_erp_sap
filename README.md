@@ -34,6 +34,17 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 Tidak memerlukan Composer maupun Node.js.
 
+Cek prasyarat dari terminal:
+
+```bash
+php -v
+php -m | grep pdo_mysql     # Linux/macOS
+php -m | findstr pdo_mysql  # Windows CMD
+```
+
+Jika `pdo_mysql` belum muncul di XAMPP, buka `php.ini`, hapus tanda `;` pada
+`extension=pdo_mysql`, lalu restart Apache.
+
 ---
 
 ## 3. Struktur Folder
@@ -151,6 +162,30 @@ php -S localhost:8000
 ```
 
 Buka <http://localhost:8000/login.php>. (Pastikan database sudah diimpor.)
+
+### Verifikasi setelah instalasi
+
+1. Pastikan **Apache** dan **MySQL** berstatus running.
+2. Buka `http://localhost/db_erp_sap/login.php` (XAMPP) atau `http://db_erp_sap.test`
+   (Laragon). Halaman login harus tampil dengan gaya Bootstrap.
+3. Login sebagai `admin / admin123`. Dashboard harus menampilkan total penjualan,
+   total pembelian, jumlah produk, dan peringatan stok menipis.
+4. Buka **Master Produk** dan pastikan 6 produk contoh tampil. Buka **Supplier & Customer**
+   dan cek tab Supplier/Customer.
+5. Uji alur pembelian: **Purchase Order → Buat PO → Terima Barang**. Stok produk harus
+   bertambah dan muncul di **Kartu Stok**.
+6. Uji alur penjualan: **Sales Order → Buat SO → Proses & Kirim**. Stok harus berkurang,
+   invoice terbuka, dan transaksi muncul di **Jurnal Keuangan**.
+7. Buka **Laporan Laba Rugi**, terapkan filter tanggal, lalu coba **Export CSV** dan
+   **Print / PDF**.
+8. Buka **Manajemen User** sebagai Admin, tambahkan satu pengguna percobaan, atur role,
+   lalu hapus kembali. Pastikan akun non-Admin tidak bisa membuka menu tersebut.
+9. Setelah semua berjalan, ganti password demo dan sesuaikan identitas perusahaan di
+   `config/config.php`.
+
+Jika folder `storage/logs` belum ada, buat folder tersebut dan pastikan dapat ditulis
+oleh proses PHP/Apache. Detail error database akan dicatat di
+`storage/logs/database.log` ketika `APP_DEBUG` bernilai `false`.
 
 ---
 
