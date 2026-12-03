@@ -306,7 +306,7 @@ require __DIR__ . '/header.php';
                     <?php foreach ($jurnal as $row): ?>
                         <?php [$sumber, $warna] = $sumberBadge[$row['ref_type']] ?? ['Lainnya', 'secondary']; ?>
                         <tr>
-                            <td style="font-size:12.5px"><?= e(tanggal_id($row['tanggal'])) ?></td>
+                            <td style="font-size:12.5px" data-order="<?= e($row['tanggal']) ?>"><?= e(tanggal_id($row['tanggal'])) ?></td>
                             <td class="mono"><?= e($row['ref_no'] ?: '-') ?></td>
                             <td><?= e($row['keterangan']) ?></td>
                             <td>

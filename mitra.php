@@ -379,8 +379,20 @@ $page_scripts = <<<'JS'
 
     document.querySelectorAll('[data-bs-toggle="tab"]').forEach(function (tab) {
         tab.addEventListener('shown.bs.tab', function () {
-            if (window.jQuery && jQuery.fn.DataTable) {
-                jQuery.fn.dataTable.tables({ visible: true, api: true }).columns.adjust();
+            var target = document.querySelector(tab.getAttribute('data-bs-target'));
+            if (!target || !window.jQuery || !jQuery.fn.DataTable) {
+                return;
+            }
+            var table = target.querySelector('table[data-datatable]');
+            if (!table) {
+                return;
+            }
+            // Tabel di tab tersembunyi diukur saat lebar 0; paksa ulang lebarnya.
+            table.style.width = '100%';
+            jQuery(table).DataTable().columns.adjust();
+            var wrap = target.querySelector('.table-responsive');
+            if (wrap) {
+                wrap.scrollLeft = 0;
             }
         });
     });

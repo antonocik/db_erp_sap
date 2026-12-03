@@ -1,7 +1,7 @@
 # AGENTS.md — db_erp_sap
 
 ## Project
-Native PHP 8.1+ / PDO / MySQL ERP for inventory: master produk, mitra, PO, SO, kartu stok,
+Native PHP 8.0+ / PDO / MySQL ERP for inventory: master produk, mitra, PO, SO, kartu stok,
 jurnal kas, laba rugi, user management. Bootstrap 5 + DataTables via CDN. No Composer/npm.
 
 ## Local setup
@@ -44,8 +44,10 @@ php -S 0.0.0.0:8000
 - Staff Sales: manage mitra, create SO, deliver SO.
 
 ## Gotchas
+- `APP_DEBUG` in `config/config.php` controls whether DB error details are shown; set false in production.
 - Do not use `mb_*` functions (mbstring may be disabled); `name_initials()` is ASCII-safe.
 - `config/database.php` reads env vars for credentials; defaults match XAMPP/Laragon.
 - Pages use relative links; app can live in any subdirectory.
 - Print layouts: `cetak_invoice.php` is standalone; reports use `@media print` in `assets/css/style.css`.
-- Test data comes from `database/db_erp_sap.sql`; re-import to reset.
+- Test data comes from `database/db_erp_sap.sql`; re-import to reset. Seed dates are relative to
+  CURDATE()/NOW(), so dashboard and current-month reports always have data after import.

@@ -240,9 +240,9 @@ require __DIR__ . '/header.php';
                                         <div class="cell-sub"><?= e(tanggal_id(substr((string) $row['delivered_at'], 0, 10))) ?></div>
                                     </td>
                                     <td><?= e($row['customer_nama']) ?></td>
-                                    <td class="text-end money"><?= rupiah($row['omzet']) ?></td>
-                                    <td class="text-end money text-muted"><?= rupiah($row['hpp']) ?></td>
-                                    <td class="text-end money fw-semibold <?= $laba < 0 ? 'text-danger' : 'text-success' ?>"><?= rupiah($laba) ?></td>
+                                    <td class="text-end money" data-order="<?= (float) $row['omzet'] ?>"><?= rupiah($row['omzet']) ?></td>
+                                    <td class="text-end money text-muted" data-order="<?= (float) $row['hpp'] ?>"><?= rupiah($row['hpp']) ?></td>
+                                    <td class="text-end money fw-semibold <?= $laba < 0 ? 'text-danger' : 'text-success' ?>" data-order="<?= $laba ?>"><?= rupiah($laba) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>

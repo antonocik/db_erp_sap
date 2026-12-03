@@ -5,12 +5,23 @@ declare(strict_types=1);
 date_default_timezone_set('Asia/Jakarta');
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
+    $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    ini_set('session.use_strict_mode', '1');
+    session_name('DBERPSAPSESS');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'secure'   => $https,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
     session_start();
 }
 
 const APP_NAME            = 'db_erp_sap';
 const APP_SUBTITLE        = 'Sistem ERP Persediaan';
 const APP_VERSION         = '1.0.0';
+const APP_DEBUG           = true; // set false di server produksi
 const APP_COMPANY         = 'PT Sumber Rejeki Abadi';
 const APP_COMPANY_ADDRESS = 'Jl. Raya Industri No. 88, Jakarta Timur 13910';
 const APP_COMPANY_PHONE   = '(021) 555-0188';
@@ -27,7 +38,7 @@ function e(mixed $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
-function redirect(string $url): never
+function redirect(string $url): void
 {
     header('Location: ' . $url);
     exit;
@@ -66,7 +77,13 @@ function selected(mixed $value, mixed $expected): string
 
 function rupiah(mixed $number, bool $withPrefix = true): string
 {
-    return ($withPrefix ? 'Rp ' : '') . number_format((float) $number, 0, ',', '.');
+    $value = (float) $number;
+    $prefix = $value < 0 ? '-' : '';
+    if ($withPrefix) {
+        $prefix .= 'Rp ';
+    }
+
+    return $prefix . number_format(abs($value), 0, ',', '.');
 }
 
 function format_qty(mixed $qty): string
@@ -301,7 +318,10 @@ function generate_document_no(PDO $pdo, string $table, string $column, string $p
     $stmt = $pdo->prepare("SELECT $column FROM $table WHERE $column LIKE ? ORDER BY $column DESC LIMIT 1");
     $stmt->execute([$pattern . '%']);
     $last = $stmt->fetchColumn();
-    $sequence = $last ? ((int) substr((string) $last, -4)) + 1 : 1;
+    $sequence = 1;
+    if ($last && preg_match('/\/(\d+)$/', (string) $last, $matches)) {
+        $sequence = (int) $matches[1] + 1;
+    }
 
     return $pattern . str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
 }
@@ -312,7 +332,10 @@ function next_mitra_kode(PDO $pdo, string $tipe): string
     $stmt = $pdo->prepare('SELECT kode FROM mitra WHERE kode LIKE ? ORDER BY id DESC LIMIT 1');
     $stmt->execute([$prefix . '-%']);
     $last = $stmt->fetchColumn();
-    $sequence = $last ? ((int) substr((string) $last, 4)) + 1 : 1;
+    $sequence = 1;
+    if ($last && preg_match('/-(\d+)$/', (string) $last, $matches)) {
+        $sequence = (int) $matches[1] + 1;
+    }
 
     do {
         $kode = $prefix . '-' . str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);

@@ -246,7 +246,7 @@ require __DIR__ . '/header.php';
                                     <span class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">Nonaktif</span>
                                 <?php endif; ?>
                             </td>
-                            <td style="font-size:12.5px"><?= e(tanggal_id(substr((string) $u['created_at'], 0, 10))) ?></td>
+                            <td style="font-size:12.5px" data-order="<?= e($u['created_at']) ?>"><?= e(tanggal_id(substr((string) $u['created_at'], 0, 10))) ?></td>
                             <td>
                                 <div class="table-actions">
                                     <button type="button" class="btn btn-light border" title="Edit"

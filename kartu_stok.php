@@ -208,7 +208,7 @@ require __DIR__ . '/header.php';
                         [$label, $color] = $refLabel[$m['ref_type']] ?? ['Lainnya', 'secondary'];
                         ?>
                         <tr>
-                            <td>
+                            <td data-order="<?= e($m['tanggal']) ?>">
                                 <div class="fw-semibold" style="font-size:12.5px"><?= e(tanggal_id(substr((string) $m['tanggal'], 0, 10))) ?></div>
                                 <div class="cell-sub"><?= e(substr((string) $m['tanggal'], 11, 5)) ?></div>
                             </td>

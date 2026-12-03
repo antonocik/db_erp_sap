@@ -63,7 +63,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $catatan    = trim((string) post('catatan', ''));
             $items      = post('items', []);
 
-            if (!DateTime::createFromFormat('Y-m-d', $tanggal)) {
+            $parsedTanggal = DateTime::createFromFormat('Y-m-d', $tanggal);
+            if (!$parsedTanggal || $parsedTanggal->format('Y-m-d') !== $tanggal) {
                 throw new RuntimeException('Tanggal SO tidak valid.');
             }
 
@@ -98,7 +99,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if (isset($clean[$produkId])) {
-                    $clean[$produkId]['qty'] += $qty;
+                    $old = $clean[$produkId];
+                    $newQty = $old['qty'] + $qty;
+                    $clean[$produkId]['harga'] = round((($old['qty'] * $old['harga']) + ($qty * $harga)) / $newQty, 2);
+                    $clean[$produkId]['qty'] = $newQty;
                 } else {
                     $clean[$produkId] = ['produk_id' => $produkId, 'qty' => $qty, 'harga' => $harga];
                 }
@@ -108,18 +112,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Tambahkan minimal satu item produk pada SO.');
             }
 
+            $lockOrder = array_keys($clean);
+            sort($lockOrder);
             $pdo->beginTransaction();
 
             try {
                 $lockProduk = $pdo->prepare('SELECT kode, nama, stok, harga_beli FROM produk WHERE id = ? FOR UPDATE');
 
-                foreach ($clean as $produkId => $row) {
+                $locked = [];
+                foreach ($lockOrder as $produkId) {
                     $lockProduk->execute([$produkId]);
                     $produk = $lockProduk->fetch();
 
                     if (!$produk) {
                         throw new RuntimeException('Salah satu produk tidak ditemukan.');
                     }
+                    $locked[$produkId] = $produk;
+                }
+
+                foreach ($clean as $produkId => $row) {
+                    $produk = $locked[$produkId];
                     if ($row['qty'] > (float) $produk['stok']) {
                         throw new RuntimeException(sprintf(
                             'Stok %s tidak mencukupi. Tersedia %s, diminta %s.',
@@ -209,6 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $produkId = (int) $detail['produk_id'];
                     $aggregate[$produkId] = ($aggregate[$produkId] ?? 0) + (float) $detail['qty'];
                 }
+                ksort($aggregate);
 
                 $lockProduk = $pdo->prepare('SELECT nama, stok, harga_beli FROM produk WHERE id = ? FOR UPDATE');
                 $stokBaru = [];

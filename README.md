@@ -26,7 +26,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 ## 2. Kebutuhan Sistem
 
-- PHP **8.1+** (diuji pada PHP 8.4) dengan ekstensi `pdo_mysql` (aktif default di XAMPP/Laragon)
+- PHP **8.0+** (diuji pada PHP 8.4) dengan ekstensi `pdo_mysql` (aktif default di XAMPP/Laragon)
 - MySQL 5.7+ / MariaDB 10.3+
 - Browser modern
 - Koneksi internet untuk CDN Bootstrap, Bootstrap Icons, DataTables, jQuery, dan font Inter
@@ -100,6 +100,9 @@ db_erp_sap/
      (`APP_COMPANY`, `APP_COMPANY_ADDRESS`, `APP_COMPANY_PHONE`, `APP_COMPANY_EMAIL`).
 
 > Jika MySQL XAMPP memakai port lain (mis. 3307), ubah `DB_PORT` sesuai konfigurasi.
+>
+> **Tanggal data demo** dibuat relatif terhadap tanggal import (hari ini, kemarin, 2 hari lalu,
+> dan 30 hari lalu), sehingga dashboard serta laporan bulan berjalan langsung berisi data.
 
 ---
 
@@ -193,9 +196,11 @@ setiap aksi POST.
 - **HPP** disimpan sebagai snapshot harga beli pada `penjualan_detail.hpp` saat pengiriman,
   sehingga laporan laba rugi tetap akurat meski harga produk berubah.
 - **CSRF token** wajib pada semua form POST; password disimpan dengan `password_hash()` (bcrypt).
+- **Cookie session** memakai `HttpOnly` + `SameSite=Lax` dan otomatis `Secure` bila diakses via HTTPS.
 - **Jangan** memakai kredensial demo di server produksi. Untuk produksi, set kredensial lewat
-  environment variable `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, dan matikan
-  `display_errors`.
+  environment variable `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, matikan
+  `display_errors`, dan ubah `APP_DEBUG` menjadi `false` di `config/config.php` agar detail
+  error database tidak ditampilkan ke pengguna.
 - Nomor dokumen dibuat otomatis: `PO/YYYYMMDD/0001`, `SO/YYYYMMDD/0001`, `INV/YYYYMMDD/0001`.
 
 ---
@@ -208,7 +213,7 @@ setiap aksi POST.
 | `Access denied for user 'root'` | Password MySQL berbeda; sesuaikan `DB_PASS` |
 | `Unknown database 'db_erp_sap'` | Impor ulang `database/db_erp_sap.sql` |
 | Tabel tanpa gaya / pencarian tidak jalan | CDN diblokir; pastikan ada internet atau unduh library ke `assets/` |
-| Halaman blank | Aktifkan `display_errors=On` di `php.ini`, cek versi PHP ≥ 8.1 |
+| Halaman blank | Aktifkan `display_errors=On` di `php.ini`, cek versi PHP ≥ 8.0 |
 | Port 3306 dipakai aplikasi lain | Ubah `DB_PORT` dan port MySQL di XAMPP/Laragon |
 | Tanggal bergeser | Zona waktu diset `Asia/Jakarta` di `config/config.php`; ubah bila perlu |
 

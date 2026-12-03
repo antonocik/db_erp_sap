@@ -41,8 +41,10 @@ try {
         . '<h4 class="text-danger mb-3">Koneksi database gagal</h4>'
         . '<p class="mb-2">Pastikan MySQL/MariaDB sudah berjalan dan database <strong>'
         . htmlspecialchars(DB_NAME, ENT_QUOTES, 'UTF-8') . '</strong> sudah diimpor.</p>'
-        . '<pre class="bg-light border rounded p-3 small mb-0">'
-        . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</pre>'
+        . (defined('APP_DEBUG') && APP_DEBUG
+            ? '<pre class="bg-light border rounded p-3 small mb-0">'
+                . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</pre>'
+            : '<p class="mb-0">Silakan periksa konfigurasi koneksi atau hubungi administrator.</p>')
         . '</div></div></div></body></html>';
     exit;
 }

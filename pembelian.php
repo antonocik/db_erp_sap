@@ -63,7 +63,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $catatan    = trim((string) post('catatan', ''));
             $items      = post('items', []);
 
-            if (!DateTime::createFromFormat('Y-m-d', $tanggal)) {
+            $parsedTanggal = DateTime::createFromFormat('Y-m-d', $tanggal);
+            if (!$parsedTanggal || $parsedTanggal->format('Y-m-d') !== $tanggal) {
                 throw new RuntimeException('Tanggal PO tidak valid.');
             }
 
@@ -98,7 +99,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if (isset($clean[$produkId])) {
-                    $clean[$produkId]['qty'] += $qty;
+                    $old = $clean[$produkId];
+                    $newQty = $old['qty'] + $qty;
+                    $clean[$produkId]['harga'] = round((($old['qty'] * $old['harga']) + ($qty * $harga)) / $newQty, 2);
+                    $clean[$produkId]['qty'] = $newQty;
                 } else {
                     $clean[$produkId] = ['produk_id' => $produkId, 'qty' => $qty, 'harga' => $harga];
                 }
@@ -108,12 +112,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Tambahkan minimal satu item produk pada PO.');
             }
 
+            $lockOrder = array_keys($clean);
+            sort($lockOrder);
             $pdo->beginTransaction();
 
             try {
                 $checkProduk = $pdo->prepare('SELECT kode, nama FROM produk WHERE id = ? FOR UPDATE');
-                foreach ($clean as $row) {
-                    $checkProduk->execute([$row['produk_id']]);
+                foreach ($lockOrder as $produkId) {
+                    $checkProduk->execute([$produkId]);
                     if (!$checkProduk->fetch()) {
                         throw new RuntimeException('Salah satu produk tidak ditemukan.');
                     }
@@ -175,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      FROM pembelian_detail d
                      JOIN produk pr ON pr.id = d.produk_id
                      WHERE d.pembelian_id = ?
-                     ORDER BY d.id'
+                     ORDER BY d.produk_id'
                 );
                 $stmt->execute([$id]);
                 $details = $stmt->fetchAll();
