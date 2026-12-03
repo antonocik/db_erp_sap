@@ -1,0 +1,203 @@
+:root {
+    --accent: #0f7a5a;
+    --border: #dde4dc;
+    --muted: #6b7871;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    background: #eef1ea;
+    color: #17231f;
+    font-size: 13px;
+}
+
+.doc-wrap,
+.invoice-wrap {
+    max-width: 840px;
+    margin: 28px auto;
+    padding: 0 14px 40px;
+}
+
+.doc-sheet,
+.invoice-sheet {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px -36px rgba(7, 17, 14, 0.42);
+    padding: 42px 44px;
+}
+
+.doc-brand,
+.invoice-brand {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+}
+
+.brand-mark {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #168b6b, #0a5c44);
+    color: #fff;
+    font-size: 22px;
+    box-shadow: 0 12px 26px -15px rgba(15, 122, 90, 0.9);
+}
+
+.doc-title,
+.invoice-title {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #0a1c17;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin: 30px 0 24px;
+}
+
+.meta-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 5px;
+}
+
+table.items {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 6px;
+}
+
+table.items th {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #738078;
+    font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 8px;
+    text-align: left;
+    background: #f7f9f5;
+}
+
+table.items td {
+    padding: 11px 8px;
+    border-bottom: 1px solid #edf1ea;
+    vertical-align: top;
+}
+
+table.items th.num,
+table.items td.num {
+    text-align: right;
+}
+
+.total-box {
+    margin-left: auto;
+    width: 300px;
+    margin-top: 18px;
+}
+
+.total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+}
+
+.total-row.grand {
+    border-top: 1px solid var(--border);
+    margin-top: 6px;
+    padding-top: 12px;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.terbilang {
+    background: #f7f9f4;
+    border: 1px dashed #cfd9cf;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12px;
+    margin-top: 18px;
+}
+
+.signatures {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+    margin-top: 46px;
+}
+
+.signature {
+    text-align: center;
+}
+
+.signature .line {
+    margin-top: 62px;
+    border-top: 1px solid #b9c3d4;
+    padding-top: 6px;
+    font-size: 12px;
+}
+
+.doc-footer,
+.invoice-footer {
+    margin-top: 30px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--muted);
+}
+
+.toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+@media print {
+    @page {
+        size: A4;
+        margin: 14mm;
+    }
+
+    body {
+        background: #fff;
+        font-size: 11.5px;
+    }
+
+    .doc-wrap,
+    .invoice-wrap {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .doc-sheet,
+    .invoice-sheet {
+        box-shadow: none;
+        border-radius: 0;
+        padding: 0;
+    }
+
+    .no-print {
+        display: none !important;
+    }
+
+    .signatures {
+        margin-top: 40px;
+    }
+}

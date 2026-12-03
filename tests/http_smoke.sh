@@ -71,4 +71,39 @@ for path in "${!PAGE_MARKERS[@]}"; do
     echo "PASS $path"
 done
 
+# Printable documents are discovered from the list pages so the check works with any seed data.
+check_print_document() {
+    local list_path="$1"
+    local link_pattern="$2"
+    local marker="$3"
+
+    curl -fsS -b "$COOKIE_JAR" "$BASE_URL/$list_path" -o "$PAGE_BODY"
+    local doc_path
+    doc_path="$(grep -oE "$link_pattern" "$PAGE_BODY" | head -1 | sed 's/&amp;/\&/g')"
+    if [ -z "$doc_path" ]; then
+        echo "FAIL $list_path has no printable document link"
+        exit 1
+    fi
+
+    local http_code
+    http_code="$(curl -sS -b "$COOKIE_JAR" -o "$PAGE_BODY" -w '%{http_code}' "$BASE_URL/$doc_path")"
+    if [ "$http_code" != "200" ]; then
+        echo "FAIL $doc_path returned HTTP $http_code"
+        exit 1
+    fi
+    if grep -qE "Fatal error|SQLSTATE\[|Uncaught" "$PAGE_BODY"; then
+        echo "FAIL $doc_path contains a PHP/database error"
+        exit 1
+    fi
+    if ! grep -qF "$marker" "$PAGE_BODY"; then
+        echo "FAIL $doc_path did not render the expected document ($marker)"
+        exit 1
+    fi
+    echo "PASS $doc_path"
+}
+
+check_print_document "pembelian.php" 'cetak_dokumen\.php\?tipe=po&amp;id=[0-9]+' "PURCHASE ORDER"
+check_print_document "penjualan.php" 'cetak_dokumen\.php\?tipe=so&amp;id=[0-9]+' "SALES ORDER"
+check_print_document "penjualan.php" 'cetak_invoice\.php\?id=[0-9]+' "INVOICE"
+
 echo "HTTP smoke tests passed"

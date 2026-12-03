@@ -31,12 +31,12 @@ $menu = [
     'Keuangan' => [
         ['key' => 'pembayaran_piutang', 'label' => 'Pembayaran Piutang', 'icon' => 'bi-cash-coin', 'href' => 'pembayaran.php?tipe=piutang', 'perm' => 'finance.payment.customer'],
         ['key' => 'pembayaran_utang', 'label' => 'Pembayaran Utang', 'icon' => 'bi-wallet2', 'href' => 'pembayaran.php?tipe=utang', 'perm' => 'finance.payment.supplier'],
-        ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'roles' => ['Admin']],
-        ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'roles' => ['Admin']],
+        ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'perm' => 'finance.read'],
+        ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'perm' => 'finance.read'],
     ],
     'Administrasi' => [
-        ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'roles' => ['Admin']],
-        ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'roles' => ['Admin']],
+        ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'perm' => 'user.manage'],
+        ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'perm' => 'audit.view'],
     ],
 ];
 ?>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_login();
+require_permission('purchasing.read');
 
 $canCreate  = can('purchasing.create');
 $canReceive = can('purchasing.receive');
@@ -757,6 +758,11 @@ require __DIR__ . '/includes/header.php';
                             </td>
                             <td>
                                 <div class="table-actions">
+                                    <a href="cetak_dokumen.php?tipe=po&amp;id=<?= (int) $po['id'] ?>" target="_blank"
+                                       class="btn btn-light border" title="Cetak PO">
+                                        <i class="bi bi-printer"></i>
+                                    </a>
+
                                     <button type="button" class="btn btn-light border" title="Detail"
                                             data-bs-toggle="modal" data-bs-target="#modalDetailPO"
                                             data-detail="<?= (int) $po['id'] ?>">

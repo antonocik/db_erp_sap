@@ -31,8 +31,8 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 | Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, halaman **Profil & Keamanan** untuk ganti password mandiri, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
-| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar |
-| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
+| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar, serta **cetak PO** siap print / PDF |
+| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice, serta **cetak SO** siap print / PDF |
 | Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk status bayar, jatuh tempo, sisa tagihan, dan terbilang |
 | Pembayaran | Catat pembayaran piutang customer / utang supplier secara penuh atau bertahap; status bayar dan total dibayar diperbarui otomatis + jurnal kas |
 | Retur | Retur penjualan dan retur pembelian dengan sumber SO/PO, penyesuaian stok otomatis, dan jurnal kas |
@@ -65,6 +65,8 @@ interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
 | <img src="docs/screenshots/jurnal.png" alt="Buku jurnal kas masuk dan keluar dengan filter tanggal"> | <img src="docs/screenshots/audit-log.png" alt="Audit log aktivitas pengguna dan perubahan data"> |
 | **Manajemen User** | **Invoice siap cetak** |
 | <img src="docs/screenshots/users.png" alt="Manajemen user dengan role, status keamanan, dan editor hak akses"> | <img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total"> |
+| **Cetak Purchase Order** | **Cetak Sales Order** |
+| <img src="docs/screenshots/cetak-po.png" alt="Dokumen Purchase Order siap cetak dengan data supplier dan rincian item"> | <img src="docs/screenshots/cetak-so.png" alt="Dokumen Sales Order siap cetak dengan data customer dan rincian item"> |
 
 <p align="center">
   <img src="docs/screenshots/profil.png" alt="Halaman Profil dan Keamanan untuk mengganti password secara mandiri" width="100%">
@@ -117,6 +119,7 @@ db_erp_sap/
 │   └── backups/            # dump cadangan (diabaikan git)
 ├── assets/
 │   ├── css/style.css
+│   ├── css/print-document.css  # layout cetak PO / SO / invoice
 │   └── js/app.js
 ├── includes/
 │   ├── header.php          # layout atas + topbar
@@ -134,6 +137,7 @@ db_erp_sap/
 ├── pembayaran.php          # piutang customer / utang supplier
 ├── retur.php               # retur penjualan & pembelian
 ├── stock_opname.php        # hitung fisik & penyesuaian stok
+├── cetak_dokumen.php       # cetak PO / SO siap print atau PDF
 ├── cetak_invoice.php
 ├── kartu_stok.php
 ├── jurnal_keuangan.php
@@ -288,7 +292,8 @@ versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
 ### b. Pembelian (Purchasing)
 1. **Pembelian (PO)** → *Buat PO* → pilih supplier, tanggal, lalu *Tambah Item* (bisa banyak baris).
    Harga beli terisi otomatis dari master produk.
-2. Simpan → PO berstatus **Draft** (stok belum berubah).
+2. Simpan → PO berstatus **Draft** (stok belum berubah). Ikon **printer** pada daftar PO
+   mencetak dokumen PO siap dikirim ke supplier atau disimpan sebagai PDF.
 3. Pada daftar PO, klik **Terima Barang**. Isi qty yang benar-benar datang; qty boleh sebagian.
    Setiap penerimaan membuat dokumen **Goods Receipt**, menambah stok, mencatat mutasi
    `pembelian`, dan membuat jurnal **kas keluar**.
@@ -303,7 +308,8 @@ versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
 2. Simpan → SO berstatus **Draft**.
 3. Klik **Proses & Kirim** → stok berkurang, mutasi `penjualan` tercatat, status **Delivered**,
    nomor invoice dibuat, jurnal **kas masuk** tercatat, lalu diarahkan ke halaman invoice.
-4. Invoice dapat dibuka ulang dari ikon printer pada daftar SO.
+4. Ikon printer pertama mencetak **Sales Order** (konfirmasi pesanan); setelah dikirim,
+   ikon printer invoice mencetak **Invoice** dengan status bayar dan sisa tagihan.
 
 ### d. Pembayaran, retur, dan stock opname
 - **Pembayaran → Piutang**: pilih invoice/SO berstatus Delivered, isi nominal (boleh sebagian).

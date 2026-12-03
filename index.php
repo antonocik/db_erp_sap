@@ -176,44 +176,48 @@ require __DIR__ . '/includes/header.php';
 
 <div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">
-        <a href="pembayaran.php?tipe=piutang" class="stat-card text-decoration-none h-100">
+        <?php $linkPiutang = can('finance.payment.customer'); ?>
+        <?php if ($linkPiutang): ?><a href="pembayaran.php?tipe=piutang" class="stat-card text-decoration-none h-100"><?php else: ?><div class="stat-card h-100"><?php endif; ?>
             <div class="stat-icon green"><i class="bi bi-arrow-down-left"></i></div>
             <div>
                 <div class="stat-label">Piutang Usaha</div>
                 <div class="stat-value"><?= rupiah($totalPiutang) ?></div>
                 <div class="stat-hint"><?= $piutangJatuhTempo ?> dokumen jatuh tempo</div>
             </div>
-        </a>
+        <?php if ($linkPiutang): ?></a><?php else: ?></div><?php endif; ?>
     </div>
     <div class="col-6 col-xl-3">
-        <a href="pembayaran.php?tipe=utang" class="stat-card text-decoration-none h-100">
+        <?php $linkUtang = can('finance.payment.supplier'); ?>
+        <?php if ($linkUtang): ?><a href="pembayaran.php?tipe=utang" class="stat-card text-decoration-none h-100"><?php else: ?><div class="stat-card h-100"><?php endif; ?>
             <div class="stat-icon amber"><i class="bi bi-arrow-up-right"></i></div>
             <div>
                 <div class="stat-label">Utang Usaha</div>
                 <div class="stat-value"><?= rupiah($totalUtang) ?></div>
                 <div class="stat-hint"><?= $utangJatuhTempo ?> dokumen jatuh tempo</div>
             </div>
-        </a>
+        <?php if ($linkUtang): ?></a><?php else: ?></div><?php endif; ?>
     </div>
     <div class="col-6 col-xl-3">
-        <a href="pembelian.php" class="stat-card text-decoration-none h-100">
+        <?php $linkPo = can('purchasing.read'); ?>
+        <?php if ($linkPo): ?><a href="pembelian.php" class="stat-card text-decoration-none h-100"><?php else: ?><div class="stat-card h-100"><?php endif; ?>
             <div class="stat-icon blue"><i class="bi bi-truck"></i></div>
             <div>
                 <div class="stat-label">PO Terbuka</div>
                 <div class="stat-value"><?= number_format($poDraft + $poPartial, 0, ',', '.') ?></div>
                 <div class="stat-hint"><?= $poPartial ?> menunggu sisa kirim</div>
             </div>
-        </a>
+        <?php if ($linkPo): ?></a><?php else: ?></div><?php endif; ?>
     </div>
     <div class="col-6 col-xl-3">
-        <a href="penjualan.php" class="stat-card text-decoration-none h-100">
+        <?php $linkSo = can('sales.read'); ?>
+        <?php if ($linkSo): ?><a href="penjualan.php" class="stat-card text-decoration-none h-100"><?php else: ?><div class="stat-card h-100"><?php endif; ?>
             <div class="stat-icon violet"><i class="bi bi-receipt"></i></div>
             <div>
                 <div class="stat-label">SO Draft</div>
                 <div class="stat-value"><?= number_format($soDraft, 0, ',', '.') ?></div>
                 <div class="stat-hint">Belum diproses kirim</div>
             </div>
-        </a>
+        <?php if ($linkSo): ?></a><?php else: ?></div><?php endif; ?>
     </div>
 </div>
 
@@ -222,7 +226,9 @@ require __DIR__ . '/includes/header.php';
         <div class="card h-100">
             <div class="card-header">
                 <h6><i class="bi bi-arrow-left-right me-1 text-primary"></i> Mutasi Stok Terakhir</h6>
-                <a href="kartu_stok.php" class="ms-auto btn btn-sm btn-light border">Lihat semua</a>
+                <?php if (can('inventory.read')): ?>
+                    <a href="kartu_stok.php" class="ms-auto btn btn-sm btn-light border">Lihat semua</a>
+                <?php endif; ?>
             </div>
             <div class="table-responsive">
                 <table class="table align-middle">
@@ -263,7 +269,9 @@ require __DIR__ . '/includes/header.php';
         <div class="card h-100">
             <div class="card-header">
                 <h6><i class="bi bi-exclamation-triangle me-1 text-warning"></i> Peringatan Stok Menipis</h6>
-                <a href="stock_opname.php" class="ms-auto btn btn-sm btn-light border">Opname</a>
+                <?php if (can('inventory.opname')): ?>
+                    <a href="stock_opname.php" class="ms-auto btn btn-sm btn-light border">Opname</a>
+                <?php endif; ?>
             </div>
             <div class="card-body pt-2">
                 <?php if (!$stokMenipis): ?>
@@ -283,7 +291,9 @@ require __DIR__ . '/includes/header.php';
                         </span>
                     </div>
                 <?php endforeach; ?>
-                <a href="produk.php" class="btn btn-light border w-100 mt-3">Kelola produk</a>
+                <?php if (can('master.produk.manage')): ?>
+                    <a href="produk.php" class="btn btn-light border w-100 mt-3">Kelola produk</a>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -294,7 +304,9 @@ require __DIR__ . '/includes/header.php';
         <div class="card h-100">
             <div class="card-header">
                 <h6><i class="bi bi-cart-plus me-1 text-primary"></i> Purchase Order Terbaru</h6>
-                <a href="pembelian.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+                <?php if (can('purchasing.read')): ?>
+                    <a href="pembelian.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+                <?php endif; ?>
             </div>
             <div class="table-responsive">
                 <table class="table align-middle">
@@ -320,7 +332,9 @@ require __DIR__ . '/includes/header.php';
         <div class="card h-100">
             <div class="card-header">
                 <h6><i class="bi bi-receipt me-1 text-primary"></i> Sales Order Terbaru</h6>
-                <a href="penjualan.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+                <?php if (can('sales.read')): ?>
+                    <a href="penjualan.php" class="ms-auto btn btn-sm btn-light border">Buka</a>
+                <?php endif; ?>
             </div>
             <div class="table-responsive">
                 <table class="table align-middle">

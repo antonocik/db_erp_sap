@@ -65,7 +65,8 @@ php -S 0.0.0.0:8000
 - Do not use `mb_*` functions (mbstring may be disabled); `name_initials()` is ASCII-safe.
 - `config/database.php` reads env vars for credentials; defaults match XAMPP/Laragon.
 - Pages use relative links; app can live in any subdirectory.
-- Print layouts: `cetak_invoice.php` is standalone; reports use `@media print` in `assets/css/style.css`.
+- Print layouts: `cetak_invoice.php` and `cetak_dokumen.php` (PO/SO) share
+  `assets/css/print-document.css`; reports use `@media print` in `assets/css/style.css`.
 - Test data comes from `database/db_erp_sap.sql`; re-import to reset. Seed dates are relative to
   CURDATE()/NOW(), so dashboard and current-month reports always have data after import.
 - Existing installs run `php database/migrate.php`; new installs just import the SQL file.

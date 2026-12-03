@@ -116,5 +116,25 @@ check('password policy', function (): void {
     assert_true(count(password_policy_errors('NoNumber')) > 0, 'password without number accepted');
 });
 
+check('sidebar permissions exist in catalog', function (): void {
+    $catalog = [];
+    foreach (permission_catalog() as $items) {
+        $catalog += array_fill_keys(array_keys($items), true);
+    }
+
+    $sidebar = file_get_contents(dirname(__DIR__) . '/includes/sidebar.php');
+    assert_true(is_string($sidebar), 'sidebar file could not be read');
+    preg_match_all("/'perm'\\s*=>\\s*'([^']+)'/", $sidebar, $matches);
+    assert_true(count($matches[1]) > 0, 'sidebar has no permission entries');
+    assert_same([], array_values(array_diff($matches[1], array_keys($catalog))), 'sidebar permissions missing from catalog');
+});
+
+check('printable document query returns seed data', function () use ($pdo): void {
+    $po = $pdo->query('SELECT id FROM pembelian ORDER BY id LIMIT 1')->fetchColumn();
+    $so = $pdo->query('SELECT id FROM penjualan ORDER BY id LIMIT 1')->fetchColumn();
+    assert_true($po !== false, 'no purchase order to print');
+    assert_true($so !== false, 'no sales order to print');
+});
+
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

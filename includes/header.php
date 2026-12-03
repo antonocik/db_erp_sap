@@ -48,9 +48,11 @@ $flashIcon     = [
             </div>
 
             <div class="topbar-actions">
-                <a href="kartu_stok.php" class="btn btn-light btn-sm d-none d-md-inline-flex align-items-center gap-2">
-                    <i class="bi bi-box-seam"></i> Kartu Stok
-                </a>
+                <?php if (can('inventory.read')): ?>
+                    <a href="kartu_stok.php" class="btn btn-light btn-sm d-none d-md-inline-flex align-items-center gap-2">
+                        <i class="bi bi-box-seam"></i> Kartu Stok
+                    </a>
+                <?php endif; ?>
 
                 <?php if ($user): ?>
                     <div class="dropdown">
@@ -72,7 +74,7 @@ $flashIcon     = [
                                     <i class="bi bi-person-gear me-2"></i>Profil &amp; Keamanan
                                 </a>
                             </li>
-                            <?php if (has_role('Admin')): ?>
+                            <?php if (can('user.manage')): ?>
                                 <li>
                                     <a class="dropdown-item" href="manajemen_user.php">
                                         <i class="bi bi-people me-2"></i>Manajemen User
