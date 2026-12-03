@@ -614,3 +614,69 @@ function next_mitra_kode(PDO $pdo, string $tipe): string
 
     return $kode;
 }
+
+/* ---------------------------------------------------------------------
+|  Pengaturan aplikasi dan PPN
+| -------------------------------------------------------------------- */
+
+function pengaturan(string $nama, ?string $default = null): ?string
+{
+    global $pdo;
+
+    if (!isset($GLOBALS['pengaturan_cache']) || !is_array($GLOBALS['pengaturan_cache'])) {
+        $GLOBALS['pengaturan_cache'] = [];
+        try {
+            foreach ($pdo->query('SELECT nama, nilai FROM pengaturan') as $row) {
+                $GLOBALS['pengaturan_cache'][(string) $row['nama']] = (string) $row['nilai'];
+            }
+        } catch (Throwable $e) {
+            $GLOBALS['pengaturan_cache'] = [];
+        }
+    }
+
+    return array_key_exists($nama, $GLOBALS['pengaturan_cache'])
+        ? $GLOBALS['pengaturan_cache'][$nama]
+        : $default;
+}
+
+function pengaturan_set(PDO $pdo, string $nama, string $nilai): void
+{
+    $pdo->prepare(
+        'INSERT INTO pengaturan (nama, nilai) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)'
+    )->execute([$nama, $nilai]);
+    $GLOBALS['pengaturan_cache'] = null;
+}
+
+function ppn_aktif(): bool
+{
+    return pengaturan('ppn_aktif', '1') === '1';
+}
+
+function ppn_tarif(): float
+{
+    return max(0.0, (float) pengaturan('ppn_tarif', '12'));
+}
+
+function ppn_dpp_faktor(): float
+{
+    return max(0.0, (float) pengaturan('ppn_dpp_faktor', '1'));
+}
+
+/**
+ * @return array{dpp: float, tarif: float, faktor: float, nominal: float}
+ */
+function hitung_ppn(float $dpp, ?float $tarif = null, ?float $faktor = null): array
+{
+    $tarif = $tarif ?? ppn_tarif();
+    $faktor = $faktor ?? ppn_dpp_faktor();
+
+    return [
+        'dpp'     => round($dpp, 2),
+        'tarif'   => $tarif,
+        'faktor'  => $faktor,
+        'nominal' => round($dpp * ($tarif / 100) * $faktor, 2),
+    ];
+}
+
+require_once __DIR__ . '/fifo.php';

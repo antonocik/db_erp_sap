@@ -46,7 +46,7 @@ check('database connection', function () use ($pdo): void {
 });
 
 check('core tables exist', function () use ($pdo): void {
-    $required = ['users', 'roles', 'produk', 'mitra', 'pembelian', 'penjualan', 'pembayaran', 'mutasi_stok', 'jurnal_keuangan', 'login_history', 'audit_log'];
+    $required = ['users', 'roles', 'produk', 'mitra', 'pembelian', 'penjualan', 'pembayaran', 'mutasi_stok', 'stok_layer', 'pengaturan', 'jurnal_keuangan', 'login_history', 'audit_log'];
     $stmt = $pdo->query('SHOW TABLES');
     $tables = $stmt->fetchAll(PDO::FETCH_COLUMN);
     $missing = array_values(array_diff($required, $tables));
@@ -134,6 +134,85 @@ check('printable document query returns seed data', function () use ($pdo): void
     $so = $pdo->query('SELECT id FROM penjualan ORDER BY id LIMIT 1')->fetchColumn();
     assert_true($po !== false, 'no purchase order to print');
     assert_true($so !== false, 'no sales order to print');
+});
+
+check('PPN columns and settings exist', function () use ($pdo): void {
+    foreach (['pembelian', 'penjualan'] as $table) {
+        $columns = $pdo->query("DESCRIBE {$table}")->fetchAll(PDO::FETCH_COLUMN);
+        foreach (['dpp', 'ppn_tarif', 'ppn_nominal'] as $column) {
+            assert_true(in_array($column, $columns, true), "{$table}.{$column} missing");
+        }
+    }
+    assert_same('12.00', pengaturan('ppn_tarif'), 'PPN rate setting');
+    assert_same('1.0000', pengaturan('ppn_dpp_faktor'), 'DPP factor setting');
+});
+
+check('PPN calculation', function (): void {
+    $full = hitung_ppn(1000000, 12, 1);
+    assert_same(120000.0, $full['nominal'], '12% full DPP');
+
+    $eleven = hitung_ppn(1000000, 12, 11 / 12);
+    assert_same(110000.0, $eleven['nominal'], '12% with 11/12 DPP factor');
+});
+
+check('FIFO layer balance matches product stock', function () use ($pdo): void {
+    $rows = $pdo->query(
+        'SELECT p.kode, p.stok, COALESCE(SUM(l.qty_sisa), 0) AS qty_layer
+         FROM produk p
+         LEFT JOIN stok_layer l ON l.produk_id = p.id
+         GROUP BY p.id
+         HAVING ABS(p.stok - qty_layer) > 0.0001'
+    )->fetchAll();
+    assert_same([], $rows, 'layer balance mismatch');
+});
+
+check('FIFO consumes oldest layers first', function () use ($pdo): void {
+    $pdo->beginTransaction();
+    try {
+        $kode = 'TST-FIFO-' . bin2hex(random_bytes(4));
+        $pdo->prepare(
+            "INSERT INTO produk (kode, nama, satuan, harga_beli, harga_jual, stok)
+             VALUES (?, 'Test FIFO', 'PCS', 100, 150, 20)"
+        )->execute([$kode]);
+        $produkId = (int) $pdo->lastInsertId();
+
+        fifo_add_layer($pdo, $produkId, 10, 100, 'test', 1, 'TEST-1', '2026-01-01 08:00:00');
+        fifo_add_layer($pdo, $produkId, 10, 200, 'test', 2, 'TEST-2', '2026-01-02 08:00:00');
+
+        $first = fifo_consume($pdo, $produkId, 15);
+        assert_same(2000.0, $first['total'], 'FIFO total for 10@100 + 5@200');
+        assert_same(133.33, $first['unit'], 'FIFO unit cost');
+
+        $remaining = $pdo->prepare('SELECT qty_sisa, harga_satuan FROM stok_layer WHERE produk_id = ? ORDER BY id');
+        $remaining->execute([$produkId]);
+        $layers = $remaining->fetchAll();
+        assert_same(0.0, (float) $layers[0]['qty_sisa'], 'oldest layer exhausted');
+        assert_same(5.0, (float) $layers[1]['qty_sisa'], 'newest layer remainder');
+        assert_same(1000.0, fifo_stock_value($pdo, $produkId), 'remaining inventory value');
+    } finally {
+        $pdo->rollBack();
+    }
+});
+
+check('FIFO preferred reference is consumed first', function () use ($pdo): void {
+    $pdo->beginTransaction();
+    try {
+        $kode = 'TST-FIFO-REF-' . bin2hex(random_bytes(4));
+        $pdo->prepare(
+            "INSERT INTO produk (kode, nama, satuan, harga_beli, harga_jual, stok)
+             VALUES (?, 'Test FIFO Ref', 'PCS', 100, 150, 20)"
+        )->execute([$kode]);
+        $produkId = (int) $pdo->lastInsertId();
+
+        fifo_add_layer($pdo, $produkId, 10, 100, 'pembelian', 1, 'PO-1', '2026-01-01 08:00:00');
+        fifo_add_layer($pdo, $produkId, 10, 200, 'pembelian', 2, 'PO-2', '2026-01-02 08:00:00');
+
+        $result = fifo_consume($pdo, $produkId, 5, 'pembelian', 2);
+        assert_same(1000.0, $result['total'], 'preferred PO layer cost');
+        assert_same(200.0, $result['unit'], 'preferred PO unit cost');
+    } finally {
+        $pdo->rollBack();
+    }
 });
 
 echo "\n{$passed} passed, {$failed} failed\n";

@@ -37,6 +37,15 @@ $stmt = $pdo->prepare(
 $stmt->execute([$id]);
 $details = $stmt->fetchAll();
 
+$dpp = (float) ($so['dpp'] ?? 0);
+if ($dpp <= 0) {
+    $dpp = 0.0;
+    foreach ($details as $detail) {
+        $dpp += (float) $detail['subtotal'];
+    }
+}
+$ppnNominal = (float) ($so['ppn_nominal'] ?? 0);
+
 $isNew = query('baru') === '1';
 ?>
 <!DOCTYPE html>
@@ -164,9 +173,15 @@ $isNew = query('baru') === '1';
 
         <div class="total-box">
             <div class="total-row">
-                <span class="muted">Subtotal</span>
-                <span class="fw-semibold"><?= rupiah($so['total']) ?></span>
+                <span class="muted">Subtotal (DPP)</span>
+                <span class="fw-semibold"><?= rupiah($dpp) ?></span>
             </div>
+            <?php if ($ppnNominal > 0): ?>
+                <div class="total-row">
+                    <span class="muted">PPN <?= e((string) (float) $so['ppn_tarif']) ?>%</span>
+                    <span><?= rupiah($ppnNominal) ?></span>
+                </div>
+            <?php endif; ?>
             <div class="total-row">
                 <span class="muted">Biaya pengiriman</span>
                 <span>Rp 0</span>

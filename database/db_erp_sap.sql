@@ -12,6 +12,8 @@ USE db_erp_sap;
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS schema_migrations;
+DROP TABLE IF EXISTS pengaturan;
+DROP TABLE IF EXISTS stok_layer;
 DROP TABLE IF EXISTS stock_opname_detail;
 DROP TABLE IF EXISTS stock_opname;
 DROP TABLE IF EXISTS retur_pembelian_detail;
@@ -156,6 +158,9 @@ CREATE TABLE pembelian (
     status       ENUM('Draft', 'Partially Received', 'Completed', 'Cancelled', 'Closed') NOT NULL DEFAULT 'Draft',
     status_bayar ENUM('Belum Bayar', 'Sebagian', 'Lunas') NOT NULL DEFAULT 'Belum Bayar',
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
     catatan      TEXT NULL,
     created_by   INT UNSIGNED NULL,
@@ -229,6 +234,9 @@ CREATE TABLE penjualan (
     status       ENUM('Draft', 'Delivered', 'Cancelled') NOT NULL DEFAULT 'Draft',
     status_bayar ENUM('Belum Bayar', 'Sebagian', 'Lunas') NOT NULL DEFAULT 'Belum Bayar',
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
     catatan      TEXT NULL,
     created_by   INT UNSIGNED NULL,
@@ -277,6 +285,27 @@ CREATE TABLE mutasi_stok (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
+-- 8b. Layer FIFO persediaan
+--     Setiap barang masuk membuat satu layer. Barang keluar mengonsumsi
+--     layer paling lama lebih dahulu dan menyimpan biaya di hpp detail.
+-- ---------------------------------------------------------------------
+CREATE TABLE stok_layer (
+    id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    produk_id    INT UNSIGNED NOT NULL,
+    tanggal      DATETIME NOT NULL,
+    ref_type     VARCHAR(30) NOT NULL,
+    ref_id       INT UNSIGNED NULL,
+    ref_no       VARCHAR(40) NULL,
+    qty_masuk    DECIMAL(15, 2) NOT NULL,
+    qty_sisa     DECIMAL(15, 2) NOT NULL,
+    harga_satuan DECIMAL(15, 2) NOT NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_layer_produk (produk_id, tanggal, id),
+    KEY idx_layer_ref (ref_type, ref_id),
+    CONSTRAINT fk_layer_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+-- ---------------------------------------------------------------------
 -- 9. Jurnal keuangan (arus kas)
 -- ---------------------------------------------------------------------
 CREATE TABLE jurnal_keuangan (
@@ -300,6 +329,13 @@ CREATE TABLE jurnal_keuangan (
 CREATE TABLE schema_migrations (
     version    VARCHAR(60) NOT NULL PRIMARY KEY,
     applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE = InnoDB;
+
+CREATE TABLE pengaturan (
+    nama       VARCHAR(60) NOT NULL PRIMARY KEY,
+    nilai      VARCHAR(255) NOT NULL,
+    keterangan VARCHAR(255) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE = InnoDB;
 
 CREATE TABLE document_sequences (
@@ -370,6 +406,9 @@ CREATE TABLE retur_penjualan (
     customer_id  INT UNSIGNED NOT NULL,
     alasan       VARCHAR(255) NOT NULL,
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
     status       ENUM('Draft', 'Completed', 'Cancelled') NOT NULL DEFAULT 'Draft',
     created_by   INT UNSIGNED NULL,
     completed_at DATETIME NULL,
@@ -402,6 +441,9 @@ CREATE TABLE retur_pembelian (
     supplier_id  INT UNSIGNED NOT NULL,
     alasan       VARCHAR(255) NOT NULL,
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    dpp          DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    ppn_tarif    DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    ppn_nominal  DECIMAL(15, 2) NOT NULL DEFAULT 0,
     status       ENUM('Draft', 'Completed', 'Cancelled') NOT NULL DEFAULT 'Draft',
     created_by   INT UNSIGNED NULL,
     completed_at DATETIME NULL,
@@ -419,6 +461,7 @@ CREATE TABLE retur_pembelian_detail (
     produk_id INT UNSIGNED NOT NULL,
     qty       DECIMAL(15, 2) NOT NULL,
     harga     DECIMAL(15, 2) NOT NULL,
+    hpp       DECIMAL(15, 2) NOT NULL DEFAULT 0,
     subtotal  DECIMAL(15, 2) NOT NULL,
     KEY idx_rbd_retur (retur_id),
     CONSTRAINT fk_rbd_retur FOREIGN KEY (retur_id) REFERENCES retur_pembelian (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -458,7 +501,14 @@ INSERT INTO schema_migrations (version) VALUES
 ('20261203_operational_control'),
 ('20261203_payment_permission'),
 ('20261203_po_closed_status'),
-('20261203_password_hardening');
+('20261203_password_hardening'),
+('20261204_fifo_ppn');
+
+INSERT INTO pengaturan (nama, nilai, keterangan) VALUES
+('ppn_aktif', '1', 'Aktifkan PPN pada dokumen baru'),
+('ppn_tarif', '12.00', 'Tarif PPN dalam persen'),
+('ppn_dpp_faktor', '1.0000', 'Faktor DPP: 1 = harga penuh, 0.9167 = 11/12'),
+('metode_hpp', 'fifo', 'Metode biaya persediaan');
 
 -- =====================================================================
 --  DATA CONTOH
@@ -587,3 +637,9 @@ INSERT INTO document_sequences (prefix, periode, last_number) VALUES
 ('PAY', DATE_FORMAT(@po_date, '%Y%m%d'), 1),
 ('PAY', DATE_FORMAT(@so_date, '%Y%m%d'), 2)
 ON DUPLICATE KEY UPDATE last_number = VALUES(last_number);
+
+-- Layer FIFO awal mengikuti stok akhir data contoh
+INSERT INTO stok_layer (produk_id, tanggal, ref_type, ref_id, ref_no, qty_masuk, qty_sisa, harga_satuan)
+SELECT p.id, COALESCE(p.created_at, NOW()), 'opening', NULL, 'SALDO-AWAL', p.stok, p.stok, p.harga_beli
+FROM produk p
+WHERE p.stok > 0;

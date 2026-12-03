@@ -44,7 +44,12 @@ php -S 0.0.0.0:8000
 - SO Draft -> Delivered on delivery: validates stock with row locks, decreases stock, writes ledger
   (`ref_type='penjualan'`), sets `invoice_no`, posts journal (`masuk`). Insufficient stock aborts.
 - `penjualan_detail.hpp` is the cost snapshot at delivery (used by laba rugi).
-- Retur and opname adjust stock + ledger + journal in one transaction.
+- FIFO costing lives in `config/fifo.php`: every stock-in adds a `stok_layer` row; every stock-out
+  calls `fifo_consume()` inside the same transaction and writes the resulting unit cost to `hpp`.
+  `SUM(stok_layer.qty_sisa)` must equal `produk.stok`; use `laporan_persediaan.php` to audit it.
+- PPN settings live in `pengaturan` (`ppn_aktif`, `ppn_tarif`, `ppn_dpp_faktor`). Documents store
+  `dpp`, `ppn_tarif`, `ppn_nominal`; `total` is gross. Retur PPN is prorated from the source document.
+- Retur and opname adjust stock + ledger + journal + FIFO layers in one transaction.
 - Document numbers: `PO/`, `SO/`, `INV/`, `GR/`, `PAY/`, `RJ/`, `RB/`, `OPN/` + `YYYYMMDD/0001`
   via `generate_document_no()`; it retries until unique against the destination table.
 - `audit_log` records auth + data changes; never put password hashes in audit payloads.
@@ -67,6 +72,8 @@ php -S 0.0.0.0:8000
 - Pages use relative links; app can live in any subdirectory.
 - Print layouts: `cetak_invoice.php` and `cetak_dokumen.php` (PO/SO) share
   `assets/css/print-document.css`; reports use `@media print` in `assets/css/style.css`.
+- FIFO/PPN screens: `laporan_persediaan.php` (layer audit + valuation), `laporan_ppn.php`
+  (input/output VAT recap), and `pengaturan.php` (admin-only PPN rate and DPP factor).
 - Test data comes from `database/db_erp_sap.sql`; re-import to reset. Seed dates are relative to
   CURDATE()/NOW(), so dashboard and current-month reports always have data after import.
 - Existing installs run `php database/migrate.php`; new installs just import the SQL file.

@@ -90,6 +90,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $selisih < 0 ? abs($selisih) : 0,
                             $stok,
                         ]);
+
+                        if ($selisih > 0) {
+                            fifo_add_layer($pdo, $id, $selisih, $hargaBeli, 'adjustment', null, 'ADJ-MANUAL');
+                        } else {
+                            fifo_consume($pdo, $id, abs($selisih));
+                        }
                     }
 
                     audit_log('update', 'master_produk', 'produk', $id, $old, [
@@ -122,6 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
                              VALUES (NOW(), ?, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal produk baru', ?, 0, ?)"
                         )->execute([$newId, $stok, $stok]);
+                        fifo_add_layer($pdo, $newId, $stok, $hargaBeli, 'opening', null, 'SALDO-AWAL');
                     }
 
                     audit_log('create', 'master_produk', 'produk', $newId, null, [

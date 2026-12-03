@@ -22,6 +22,7 @@ $menu = [
     ],
     'Inventory' => [
         ['key' => 'kartu_stok', 'label' => 'Kartu Stok', 'icon' => 'bi-journal-text', 'href' => 'kartu_stok.php', 'perm' => 'inventory.read'],
+        ['key' => 'laporan_persediaan', 'label' => 'Nilai Persediaan', 'icon' => 'bi-boxes', 'href' => 'laporan_persediaan.php', 'perm' => 'inventory.read'],
         ['key' => 'stock_opname', 'label' => 'Stock Opname', 'icon' => 'bi-clipboard-check', 'href' => 'stock_opname.php', 'perm' => 'inventory.opname'],
     ],
     'Sales' => [
@@ -33,9 +34,11 @@ $menu = [
         ['key' => 'pembayaran_utang', 'label' => 'Pembayaran Utang', 'icon' => 'bi-wallet2', 'href' => 'pembayaran.php?tipe=utang', 'perm' => 'finance.payment.supplier'],
         ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'perm' => 'finance.read'],
         ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'perm' => 'finance.read'],
+        ['key' => 'laporan_ppn', 'label' => 'Laporan PPN', 'icon' => 'bi-percent', 'href' => 'laporan_ppn.php', 'perm' => 'finance.read'],
     ],
     'Administrasi' => [
         ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'perm' => 'user.manage'],
+        ['key' => 'pengaturan', 'label' => 'Pengaturan', 'icon' => 'bi-sliders', 'href' => 'pengaturan.php', 'perm' => 'user.manage'],
         ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'perm' => 'audit.view'],
     ],
 ];

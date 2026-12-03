@@ -75,6 +75,15 @@ $signRight  = $isPo ? 'Supplier,' : 'Diterima oleh,';
 $footerNote = $isPo
     ? 'Dokumen ini merupakan pesanan resmi. Mohon konfirmasi ketersediaan barang dan cantumkan nomor PO pada dokumen pengiriman.'
     : 'Dokumen ini merupakan konfirmasi pesanan. Cantumkan nomor SO pada korespondensi terkait pesanan ini.';
+
+$dpp = (float) ($doc['dpp'] ?? 0);
+if ($dpp <= 0) {
+    $dpp = 0.0;
+    foreach ($details as $detail) {
+        $dpp += (float) $detail['subtotal'];
+    }
+}
+$ppnNominal = (float) ($doc['ppn_nominal'] ?? 0);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -192,9 +201,15 @@ $footerNote = $isPo
 
         <div class="total-box">
             <div class="total-row">
-                <span class="muted">Subtotal</span>
-                <span class="fw-semibold"><?= rupiah($doc['total']) ?></span>
+                <span class="muted">Subtotal (DPP)</span>
+                <span class="fw-semibold"><?= rupiah($dpp) ?></span>
             </div>
+            <?php if ($ppnNominal > 0): ?>
+                <div class="total-row">
+                    <span class="muted">PPN <?= e((string) (float) $doc['ppn_tarif']) ?>%</span>
+                    <span><?= rupiah($ppnNominal) ?></span>
+                </div>
+            <?php endif; ?>
             <div class="total-row grand">
                 <span>Total</span>
                 <span><?= rupiah($doc['total']) ?></span>

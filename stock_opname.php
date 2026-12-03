@@ -162,6 +162,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($stokBaru < 0) {
                         throw new RuntimeException('Penyesuaian opname membuat stok negatif. Periksa hasil hitung.');
                     }
+
+                    if ($selisih > 0) {
+                        fifo_add_layer(
+                            $pdo,
+                            (int) $detail['produk_id'],
+                            $selisih,
+                            (float) $detail['harga_beli'],
+                            'opname',
+                            $id,
+                            $opname['no_opname']
+                        );
+                    } else {
+                        fifo_consume($pdo, (int) $detail['produk_id'], abs($selisih));
+                    }
+
                     $updateStock->execute([$stokBaru, $detail['produk_id']]);
                     $insertMutasi->execute([
                         $detail['produk_id'],

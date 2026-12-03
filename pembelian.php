@@ -65,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tanggal    = (string) post('tanggal', date('Y-m-d'));
             $catatan    = trim((string) post('catatan', ''));
             $items      = post('items', []);
+            $ppnAktif   = post('ppn_aktif') === '1';
 
             $parsedTanggal = DateTime::createFromFormat('Y-m-d', $tanggal);
             if (!$parsedTanggal || $parsedTanggal->format('Y-m-d') !== $tanggal) {
@@ -146,17 +147,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'INSERT INTO pembelian_detail (pembelian_id, produk_id, qty, harga, subtotal) VALUES (?, ?, ?, ?, ?)'
                 );
 
-                $total = 0.0;
+                $dpp = 0.0;
                 foreach ($clean as $row) {
                     $subtotal = round($row['qty'] * $row['harga'], 2);
-                    $total += $subtotal;
+                    $dpp += $subtotal;
                     $insertDetail->execute([$poId, $row['produk_id'], $row['qty'], $row['harga'], $subtotal]);
                 }
+                $dpp = round($dpp, 2);
 
-                $pdo->prepare('UPDATE pembelian SET total = ? WHERE id = ?')->execute([$total, $poId]);
+                $ppn = $ppnAktif
+                    ? hitung_ppn($dpp)
+                    : ['tarif' => 0.0, 'nominal' => 0.0];
+                $total = round($dpp + (float) $ppn['nominal'], 2);
+
+                $pdo->prepare(
+                    'UPDATE pembelian
+                     SET total = ?, dpp = ?, ppn_tarif = ?, ppn_nominal = ?
+                     WHERE id = ?'
+                )->execute([$total, $dpp, (float) $ppn['tarif'], (float) $ppn['nominal'], $poId]);
+
                 audit_log('create', 'purchasing', 'pembelian', $poId, null, [
                     'no_po' => $noPo, 'tanggal' => $tanggal, 'jatuh_tempo' => $jatuhTempo,
-                    'supplier_id' => $supplierId, 'total' => $total,
+                    'supplier_id' => $supplierId, 'dpp' => $dpp, 'ppn' => (float) $ppn['nominal'], 'total' => $total,
                 ]);
 
                 $pdo->commit();
@@ -272,6 +284,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stokBaru = $stokLama + $row['qty'];
 
                     $updateStok->execute([$stokBaru, $row['harga'], $row['produk_id']]);
+
+                    fifo_add_layer(
+                        $pdo,
+                        $row['produk_id'],
+                        $row['qty'],
+                        $row['harga'],
+                        'pembelian',
+                        $id,
+                        $po['no_po']
+                    );
 
                     $insertMutasi->execute([
                         $row['produk_id'],
@@ -497,6 +519,12 @@ if (query('mode') === 'create') {
                     <i class="bi bi-info-circle me-1"></i>Harga beli terisi otomatis dari master produk dan masih bisa diubah.
                 </div>
                 <div class="text-end">
+                    <div class="form-check form-check-inline mb-2">
+                        <input class="form-check-input" type="checkbox" name="ppn_aktif" id="ppnAktif" value="1" <?= ppn_aktif() ? 'checked' : '' ?>>
+                        <label class="form-check-label" for="ppnAktif">PPN <?= e((string) (float) ppn_tarif()) ?>%</label>
+                    </div>
+                    <div class="text-muted" style="font-size:12px">DPP <span id="ppnDpp">Rp 0</span></div>
+                    <div class="text-muted" style="font-size:12px">PPN <span id="ppnNominal">Rp 0</span></div>
                     <div class="text-muted" style="font-size:12px">Grand Total</div>
                     <div class="fs-4 fw-bold" id="grandTotal">Rp 0</div>
                 </div>
@@ -512,7 +540,9 @@ if (query('mode') === 'create') {
     </form>
 
     <?php
-    $page_scripts = 'window.PRODUCTS = ' . $productsJson . ";\n" . <<<'JS'
+    $page_scripts = 'window.PRODUCTS = ' . $productsJson . ";\n"
+        . 'window.PPN_RATE = ' . json_encode(ppn_tarif()) . ";\n"
+        . 'window.PPN_FACTOR = ' . json_encode(ppn_dpp_faktor()) . ";\n" . <<<'JS'
 (function () {
     var PRODUCTS = window.PRODUCTS || [];
     var rows = document.getElementById('itemRows');
@@ -539,7 +569,14 @@ if (query('mode') === 'create') {
                 count++;
             }
         });
-        document.getElementById('grandTotal').textContent = window.formatRupiah(total);
+        var ppn = 0;
+        var ppnCheckbox = document.getElementById('ppnAktif');
+        if (ppnCheckbox && ppnCheckbox.checked) {
+            ppn = Math.round(total * (window.PPN_RATE || 0) / 100 * (window.PPN_FACTOR || 1) * 100) / 100;
+        }
+        document.getElementById('ppnDpp').textContent = window.formatRupiah(total);
+        document.getElementById('ppnNominal').textContent = window.formatRupiah(ppn);
+        document.getElementById('grandTotal').textContent = window.formatRupiah(total + ppn);
         document.getElementById('itemCount').textContent = count + ' item';
     }
 
@@ -619,6 +656,9 @@ if (query('mode') === 'create') {
             window.alert('Tambahkan minimal satu item produk terlebih dahulu.');
         }
     });
+
+    var ppnCheckbox = document.getElementById('ppnAktif');
+    if (ppnCheckbox) ppnCheckbox.addEventListener('change', recalc);
 
     addRow();
 })();
@@ -910,6 +950,15 @@ $page_scripts = <<<'JS'
                         '</tr>';
                 });
 
+                var footer = '<tr><td colspan="4" class="text-end fw-semibold">Subtotal (DPP)</td><td class="text-end">' +
+                    window.formatRupiah(Number(po.dpp) > 0 ? po.dpp : po.total) + '</td></tr>';
+                if (Number(po.ppn_nominal) > 0) {
+                    footer += '<tr><td colspan="4" class="text-end fw-semibold">PPN ' + po.ppn_tarif + '%</td><td class="text-end">' +
+                        window.formatRupiah(po.ppn_nominal) + '</td></tr>';
+                }
+                footer += '<tr><td colspan="4" class="text-end fw-semibold">Total</td><td class="text-end fw-bold">' +
+                    window.formatRupiah(po.total) + '</td></tr>';
+
                 body.innerHTML =
                     '<div class="row g-3 mb-3">' +
                         '<div class="col-md-6"><div class="text-muted" style="font-size:11px">SUPPLIER</div><div class="fw-semibold">' + escapeHtml(po.supplier_nama) + '</div><div class="cell-sub">' + escapeHtml(po.alamat || '-') + '</div></div>' +
@@ -920,7 +969,7 @@ $page_scripts = <<<'JS'
                     '<div class="table-responsive"><table class="table align-middle">' +
                         '<thead><tr><th>#</th><th>Produk</th><th class="text-end">Qty</th><th class="text-end">Harga</th><th class="text-end">Subtotal</th></tr></thead>' +
                         '<tbody>' + rows + '</tbody>' +
-                        '<tfoot><tr><td colspan="4" class="text-end fw-semibold">Total</td><td class="text-end fw-bold">' + window.formatRupiah(po.total) + '</td></tr></tfoot>' +
+                        '<tfoot>' + footer + '</tfoot>' +
                     '</table></div>' +
                     '<div class="text-muted mt-2" style="font-size:11.5px">Dibuat oleh: ' + escapeHtml(po.creator_nama || '-') +
                     (po.received_at ? ' · Diterima: ' + escapeHtml(po.received_at) : '') + '</div>';

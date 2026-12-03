@@ -175,20 +175,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Isi minimal satu qty retur.');
                 }
 
-                $total = 0.0;
+                $dppTotal = 0.0;
                 foreach ($clean as $row) {
-                    $total += $row['qty'] * $row['harga'];
+                    $dppTotal += $row['qty'] * $row['harga'];
                 }
+                $dppTotal = round($dppTotal, 2);
+
+                $sourceDpp = (float) ($source['dpp'] ?? 0);
+                $sourcePpn = (float) ($source['ppn_nominal'] ?? 0);
+                $ppnTotal  = ($sourceDpp > 0 && $sourcePpn > 0)
+                    ? round($sourcePpn * ($dppTotal / $sourceDpp), 2)
+                    : 0.0;
+                $ppnTarif  = (float) ($source['ppn_tarif'] ?? 0);
+                $total     = round($dppTotal + $ppnTotal, 2);
 
                 if ($postTipe === 'penjualan') {
                     $noRetur = generate_document_no($pdo, 'retur_penjualan', 'no_retur', 'RJ');
                     $pdo->prepare(
                         'INSERT INTO retur_penjualan
-                            (no_retur, tanggal, penjualan_id, customer_id, alasan, total, status, created_by)
-                         VALUES (?, ?, ?, ?, ?, ?, \'Draft\', ?)'
+                            (no_retur, tanggal, penjualan_id, customer_id, alasan, total, dpp, ppn_tarif, ppn_nominal, status, created_by)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, \'Draft\', ?)'
                     )->execute([
                         $noRetur, $tanggal, $sourceId, $source['customer_id'], $alasan,
-                        $total, (int) auth_user()['id'],
+                        $total, $dppTotal, $ppnTarif, $ppnTotal, (int) auth_user()['id'],
                     ]);
                     $returId = (int) $pdo->lastInsertId();
                     $insert = $pdo->prepare(
@@ -202,19 +211,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $noRetur = generate_document_no($pdo, 'retur_pembelian', 'no_retur', 'RB');
                     $pdo->prepare(
                         'INSERT INTO retur_pembelian
-                            (no_retur, tanggal, pembelian_id, supplier_id, alasan, total, status, created_by)
-                         VALUES (?, ?, ?, ?, ?, ?, \'Draft\', ?)'
+                            (no_retur, tanggal, pembelian_id, supplier_id, alasan, total, dpp, ppn_tarif, ppn_nominal, status, created_by)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, \'Draft\', ?)'
                     )->execute([
                         $noRetur, $tanggal, $sourceId, $source['supplier_id'], $alasan,
-                        $total, (int) auth_user()['id'],
+                        $total, $dppTotal, $ppnTarif, $ppnTotal, (int) auth_user()['id'],
                     ]);
                     $returId = (int) $pdo->lastInsertId();
                     $insert = $pdo->prepare(
-                        'INSERT INTO retur_pembelian_detail (retur_id, produk_id, qty, harga, subtotal)
-                         VALUES (?, ?, ?, ?, ?)'
+                        'INSERT INTO retur_pembelian_detail (retur_id, produk_id, qty, harga, hpp, subtotal)
+                         VALUES (?, ?, ?, ?, ?, ?)'
                     );
                     foreach ($clean as $row) {
-                        $insert->execute([$returId, $row['produk_id'], $row['qty'], $row['harga'], round($row['qty'] * $row['harga'], 2)]);
+                        $insert->execute([$returId, $row['produk_id'], $row['qty'], $row['harga'], 0, round($row['qty'] * $row['harga'], 2)]);
                     }
                 }
 
@@ -253,8 +262,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Retur tidak memiliki item.');
                 }
 
-                $lockProduct = $pdo->prepare('SELECT stok FROM produk WHERE id = ? FOR UPDATE');
+                $lockProduct = $pdo->prepare('SELECT stok, harga_beli FROM produk WHERE id = ? FOR UPDATE');
                 $updateStock = $pdo->prepare('UPDATE produk SET stok = ? WHERE id = ?');
+                $updateHpp = $pdo->prepare('UPDATE retur_pembelian_detail SET hpp = ? WHERE id = ?');
                 $refType = $postTipe === 'penjualan' ? 'retur_penjualan' : 'retur_pembelian';
                 $insertMutasi = $pdo->prepare(
                     "INSERT INTO mutasi_stok
@@ -264,12 +274,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 foreach ($details as $detail) {
                     $lockProduct->execute([$detail['produk_id']]);
-                    $stokLama = (float) $lockProduct->fetchColumn();
+                    $produk = $lockProduct->fetch();
+                    $stokLama = (float) $produk['stok'];
                     $qty = (float) $detail['qty'];
                     if ($postTipe === 'penjualan') {
                         $stokBaru = $stokLama + $qty;
                         $qtyMasuk = $qty;
                         $qtyKeluar = 0;
+
+                        $hpp = (float) ($detail['hpp'] ?? 0);
+                        if ($hpp <= 0) {
+                            $hpp = (float) $produk['harga_beli'];
+                        }
+                        fifo_add_layer($pdo, (int) $detail['produk_id'], $qty, $hpp, 'retur_penjualan', $id, $retur['no_retur']);
                     } else {
                         if ($qty > $stokLama + 0.0001) {
                             throw new RuntimeException('Stok tidak mencukupi untuk retur pembelian. Tersedia ' . format_qty($stokLama) . '.');
@@ -277,6 +294,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stokBaru = $stokLama - $qty;
                         $qtyMasuk = 0;
                         $qtyKeluar = $qty;
+
+                        $fifo = fifo_consume($pdo, (int) $detail['produk_id'], $qty, 'pembelian', (int) $retur['pembelian_id']);
+                        $updateHpp->execute([$fifo['unit'], $detail['id']]);
                     }
                     $updateStock->execute([$stokBaru, $detail['produk_id']]);
                     $insertMutasi->execute([
