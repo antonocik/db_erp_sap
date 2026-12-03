@@ -65,7 +65,7 @@ if (login_terkunci($pdo, $username, $ip)) {
 }
 
 $stmt = $pdo->prepare(
-    'SELECT id, nama, username, password_hash, role, role_id, aktif
+    'SELECT id, nama, username, password_hash, role, role_id, aktif, must_change_password
      FROM users
      WHERE username = ?
      LIMIT 1'
@@ -118,16 +118,22 @@ session_regenerate_id(true);
 unset($_SESSION['csrf_token']);
 
 $_SESSION['user'] = [
-    'id'       => (int) $user['id'],
-    'nama'     => (string) $user['nama'],
-    'username' => (string) $user['username'],
-    'role'     => (string) $user['role'],
-    'role_id'  => (int) $user['role_id'],
+    'id'                   => (int) $user['id'],
+    'nama'                 => (string) $user['nama'],
+    'username'             => (string) $user['username'],
+    'role'                 => (string) $user['role'],
+    'role_id'              => (int) $user['role_id'],
+    'must_change_password' => (int) $user['must_change_password'],
 ];
 $_SESSION['login_time']    = time();
 $_SESSION['last_activity'] = time();
 
 audit_log('login', 'auth', 'users', (int) $user['id'], null, ['username' => $user['username']]);
+
+if ((int) $user['must_change_password'] === 1) {
+    set_flash('warning', 'Password Anda perlu diganti sebelum menggunakan aplikasi.');
+    redirect('profil.php?force=1');
+}
 
 set_flash('success', 'Selamat datang kembali, ' . $user['nama'] . '!');
 redirect('index.php');

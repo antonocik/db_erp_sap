@@ -4,9 +4,23 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Jakarta');
 
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+    header('X-Permitted-Cross-Domain-Policies: none');
+    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdn.datatables.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://code.jquery.com https://cdn.jsdelivr.net https://cdn.datatables.net; connect-src 'self'");
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
 if (session_status() !== PHP_SESSION_ACTIVE) {
     $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
     ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.gc_maxlifetime', '1800');
     session_name('DBERPSAPSESS');
     session_set_cookie_params([
         'lifetime' => 0,
@@ -40,6 +54,36 @@ require_once __DIR__ . '/database.php';
 function e(mixed $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function password_policy_errors(string $password): array
+{
+    $errors = [];
+    if (strlen($password) < 8) {
+        $errors[] = 'Password minimal 8 karakter.';
+    }
+    if (strlen($password) > 72) {
+        $errors[] = 'Password maksimal 72 karakter.';
+    }
+    if (!preg_match('/[a-z]/', $password)) {
+        $errors[] = 'Password harus mengandung huruf kecil.';
+    }
+    if (!preg_match('/[A-Z]/', $password)) {
+        $errors[] = 'Password harus mengandung huruf besar.';
+    }
+    if (!preg_match('/[0-9]/', $password)) {
+        $errors[] = 'Password harus mengandung angka.';
+    }
+    if (preg_match('/\s/', $password)) {
+        $errors[] = 'Password tidak boleh mengandung spasi.';
+    }
+
+    return $errors;
+}
+
+function password_policy_text(): string
+{
+    return 'Minimal 8 karakter, mengandung huruf besar, huruf kecil, dan angka.';
 }
 
 function redirect(string $url): void
@@ -322,6 +366,29 @@ function require_login(): void
     }
 
     $_SESSION['last_activity'] = time();
+    enforce_password_change();
+}
+
+function must_change_password(): bool
+{
+    return (bool) (auth_user()['must_change_password'] ?? false);
+}
+
+function enforce_password_change(): void
+{
+    if (!is_logged_in() || !must_change_password()) {
+        return;
+    }
+
+    $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (in_array($script, ['profil.php', 'logout.php', 'login.php', 'proses_login.php'], true)) {
+        return;
+    }
+
+    if (($_GET['force'] ?? '') !== '1') {
+        set_flash('warning', 'Demi keamanan, ganti password Anda terlebih dahulu.');
+    }
+    redirect('profil.php?force=1');
 }
 
 function current_role(): string

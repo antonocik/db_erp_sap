@@ -10,6 +10,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f7a5a.svg" alt="MIT License"></a>
+  <a href="https://github.com/antonocik/db_erp_sap/actions/workflows/ci.yml"><img src="https://github.com/antonocik/db_erp_sap/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/PHP-8.0%2B-777BB4?logo=php&logoColor=white" alt="PHP 8.0+">
   <img src="https://img.shields.io/badge/MySQL-MariaDB-4479A1?logo=mysql&logoColor=white" alt="MySQL / MariaDB">
   <img src="https://img.shields.io/badge/Bootstrap-5.3-7952B3?logo=bootstrap&logoColor=white" alt="Bootstrap 5">
@@ -27,7 +28,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 | Modul | Fitur |
 | --- | --- |
-| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, halaman **Profil & Keamanan** untuk ganti password mandiri, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
 | Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar |
@@ -63,7 +64,12 @@ interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
 | **Jurnal Keuangan** | **Audit Log** |
 | <img src="docs/screenshots/jurnal.png" alt="Buku jurnal kas masuk dan keluar dengan filter tanggal"> | <img src="docs/screenshots/audit-log.png" alt="Audit log aktivitas pengguna dan perubahan data"> |
 | **Manajemen User** | **Invoice siap cetak** |
-| <img src="docs/screenshots/users.png" alt="Manajemen user dengan role dan editor hak akses"> | <img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total"> |
+| <img src="docs/screenshots/users.png" alt="Manajemen user dengan role, status keamanan, dan editor hak akses"> | <img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total"> |
+
+<p align="center">
+  <img src="docs/screenshots/profil.png" alt="Halaman Profil dan Keamanan untuk mengganti password secara mandiri" width="100%">
+</p>
+<p align="center"><em>Profil &amp; Keamanan: ganti password mandiri dengan kebijakan password yang kuat.</em></p>
 
 
 ## 3. Kebutuhan Sistem
@@ -101,12 +107,14 @@ db_erp_sap/
 │   ├── db_erp_sap.sql      # skema + data contoh
 │   ├── migrate.php         # runner migrasi idempotent
 │   ├── migrations/         # migrasi tambahan (payment permission, dll.)
-│   └── backups/            # tempat menyimpan dump cadangan
+│   ├── backup.php          # backup mysqldump + checksum + retensi
+│   └── restore.php         # restore dengan konfirmasi --yes
 ├── docs/
 │   ├── ERD.md              # relasi tabel & catatan desain
 │   └── screenshots/        # gambar dokumentasi untuk README
 ├── storage/
-│   └── logs/               # log aplikasi (opsional)
+│   ├── logs/               # log aplikasi (opsional)
+│   └── backups/            # dump cadangan (diabaikan git)
 ├── assets/
 │   ├── css/style.css
 │   └── js/app.js
@@ -116,6 +124,7 @@ db_erp_sap/
 │   └── footer.php          # penutup layout + library JS
 ├── login.php               # halaman login
 ├── proses_login.php        # verifikasi password + session
+├── profil.php              # profil & ganti password mandiri
 ├── logout.php
 ├── index.php               # dashboard
 ├── produk.php
@@ -131,6 +140,8 @@ db_erp_sap/
 ├── laporan_labarugi.php
 ├── manajemen_user.php
 ├── audit_log.php
+├── tests/                  # integration + HTTP smoke tests
+├── .github/workflows/      # CI (lint, MySQL, tests, backup smoke)
 ├── LICENSE                 # lisensi MIT
 └── README.md
 ```
@@ -179,7 +190,9 @@ Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
    | `sales` | `sales123` | Staff Sales |
 
 7. **Setelah berhasil masuk**, segera:
-   - Ganti semua password demo melalui menu **Manajemen User**.
+   - Ganti password akun Anda melalui menu **Profil & Keamanan**.
+   - Ganti password akun demo lain melalui **Manajemen User**; aktifkan opsi
+     **Wajib ganti password saat login berikutnya** untuk akun yang dibagikan.
    - Sesuaikan identitas perusahaan pada `config/config.php`
      (`APP_COMPANY`, `APP_COMPANY_ADDRESS`, `APP_COMPANY_PHONE`, `APP_COMPANY_EMAIL`).
 
@@ -347,6 +360,11 @@ setiap aksi POST. Admin dapat mengubah daftar izin role lain melalui
   sehingga laporan laba rugi tetap akurat meski harga produk berubah.
 - **CSRF token** wajib pada semua form POST; password disimpan dengan `password_hash()` (bcrypt).
 - **Cookie session** memakai `HttpOnly` + `SameSite=Lax` dan otomatis `Secure` bila diakses via HTTPS.
+- **Security headers** (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, CSP, dan HSTS saat HTTPS) dikirim dari `config/config.php`.
+- **Password policy** minimal 8 karakter, harus mengandung huruf besar, huruf kecil, dan angka.
+  Password baru tidak boleh sama dengan password lama. Akun baru dan reset password oleh Admin
+  dapat ditandai wajib ganti saat login berikutnya.
 - **Jangan** memakai kredensial demo di server produksi. Untuk produksi, set kredensial lewat
   environment variable `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, matikan
   `display_errors`, dan ubah `APP_DEBUG` menjadi `false` di `config/config.php` agar detail
@@ -358,6 +376,50 @@ setiap aksi POST. Admin dapat mengubah daftar izin role lain melalui
   15 menit). Semua percobaan login dicatat, termasuk alasan gagal.
 - **Audit trail** mencatat user, aksi, modul, tabel, data lama/baru, IP, dan user agent.
   Password/hash tidak pernah dimasukkan ke data audit.
+
+### Backup & restore
+
+Backup menggunakan `mysqldump` dan menyimpan checksum SHA-256. File disimpan di
+`storage/backups/` dan tidak masuk version control.
+
+```bash
+# Backup manual (retensi default 14 file)
+php database/backup.php
+
+# Simpan 30 backup terakhir
+php database/backup.php --keep=30
+
+# Restore setelah backup diverifikasi
+php database/restore.php --file=storage/backups/db_erp_sap_YYYYmmdd_HHMMSS.sql --yes
+```
+
+Contoh cron harian pukul 02.00:
+
+```cron
+0 2 * * * cd /path/to/db_erp_sap && DB_USER=erp DB_PASS=secret /usr/bin/php database/backup.php --keep=30 >> storage/logs/backup.log 2>&1
+```
+
+Selalu uji restore di database terpisah sebelum mengandalkan backup produksi. Restore
+menimpa database yang sedang aktif dan meminta flag `--yes`.
+
+### CI
+
+Workflow `.github/workflows/ci.yml` menjalankan:
+
+- `php -l` untuk seluruh file PHP
+- import schema MySQL 8
+- migrasi idempoten
+- integration test `tests/run.php`
+- backup smoke test
+- HTTP smoke test seluruh halaman utama melalui `tests/http_smoke.sh`
+
+Jalankan test lokal dengan database aktif:
+
+```bash
+DB_USER=root DB_PASS= php tests/run.php
+php -S 127.0.0.1:8080 &
+BASE_URL=http://127.0.0.1:8080 bash tests/http_smoke.sh
+```
 
 ---
 

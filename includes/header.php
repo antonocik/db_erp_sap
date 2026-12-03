@@ -67,6 +67,11 @@ $flashIcon     = [
                                 <div class="small text-muted">@<?= e($user['username']) ?></div>
                             </li>
                             <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="profil.php">
+                                    <i class="bi bi-person-gear me-2"></i>Profil &amp; Keamanan
+                                </a>
+                            </li>
                             <?php if (has_role('Admin')): ?>
                                 <li>
                                     <a class="dropdown-item" href="manajemen_user.php">

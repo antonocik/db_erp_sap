@@ -30,11 +30,15 @@ foreach ($files as $file) {
         continue;
     }
 
+    // Strip SQL comments before splitting so a trailing comment does not swallow the statement.
+    $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
+    $sql = preg_replace('/\/\*.*?\*\//s', '', $sql) ?? $sql;
+
     echo "apply {$version}\n";
     try {
         foreach (preg_split('/;\s*(?:\r?\n|$)/', $sql) as $statement) {
             $statement = trim($statement);
-            if ($statement !== '' && !str_starts_with($statement, '--')) {
+            if ($statement !== '') {
                 $pdo->exec($statement);
             }
         }

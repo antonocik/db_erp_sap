@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $roleId   = (int) post('role_id', 0);
             $password = (string) post('password', '');
             $aktif    = post('aktif') === '1' ? 1 : 0;
+            $mustChangePassword = post('must_change_password') === '1' ? 1 : 0;
 
             $role = null;
             foreach ($roles as $r) {
@@ -48,11 +49,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Role tidak valid.');
             }
             $roleName = (string) $role['nama'];
-            if ($id === 0 && strlen($password) < 6) {
-                throw new RuntimeException('Password minimal 6 karakter untuk pengguna baru.');
+            if ($id === 0 && $password === '') {
+                throw new RuntimeException('Password wajib diisi untuk pengguna baru.');
             }
-            if ($password !== '' && strlen($password) < 6) {
-                throw new RuntimeException('Password minimal 6 karakter.');
+            if ($password !== '') {
+                $passwordErrors = password_policy_errors($password);
+                if ($passwordErrors) {
+                    throw new RuntimeException(implode(' ', $passwordErrors));
+                }
             }
 
             $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
@@ -85,11 +89,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($id > 0) {
-                $sql = 'UPDATE users SET nama = ?, username = ?, role_id = ?, aktif = ?';
-                $params = [$nama, $username, $roleId, $aktif];
+                $sql = 'UPDATE users SET nama = ?, username = ?, role_id = ?, aktif = ?, must_change_password = ?';
+                $params = [$nama, $username, $roleId, $aktif, $mustChangePassword];
 
                 if ($password !== '') {
-                    $sql .= ', password_hash = ?';
+                    $sql .= ', password_hash = ?, password_changed_at = NOW()';
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
                 }
 
@@ -101,14 +105,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 unset($oldSafe['password_hash']);
                 audit_log('update', 'system_user', 'users', $id, $oldSafe, [
                     'nama' => $nama, 'username' => $username, 'role_id' => $roleId, 'aktif' => $aktif,
+                    'must_change_password' => $mustChangePassword,
                 ]);
+
+                if ($id === $selfId) {
+                    $_SESSION['user']['must_change_password'] = $mustChangePassword;
+                    if ($password !== '') {
+                        session_regenerate_id(true);
+                    }
+                }
+
                 set_flash('success', 'Data pengguna "' . $nama . '" berhasil diperbarui.');
             } else {
                 $pdo->prepare(
-                    'INSERT INTO users (nama, username, password_hash, role_id, aktif) VALUES (?, ?, ?, ?, ?)'
-                )->execute([$nama, $username, password_hash($password, PASSWORD_DEFAULT), $roleId, $aktif]);
+                    'INSERT INTO users (nama, username, password_hash, must_change_password, role_id, aktif)
+                     VALUES (?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $nama,
+                    $username,
+                    password_hash($password, PASSWORD_DEFAULT),
+                    $mustChangePassword,
+                    $roleId,
+                    $aktif,
+                ]);
                 audit_log('create', 'system_user', 'users', (int) $pdo->lastInsertId(), null, [
                     'nama' => $nama, 'username' => $username, 'role_id' => $roleId, 'aktif' => $aktif,
+                    'must_change_password' => $mustChangePassword,
                 ]);
 
                 set_flash('success', 'Pengguna baru "' . $nama . '" berhasil ditambahkan.');
@@ -289,6 +311,7 @@ require __DIR__ . '/includes/header.php';
                         <th>Nama / Username</th>
                         <th>Role</th>
                         <th>Status</th>
+                        <th>Keamanan</th>
                         <th>Dibuat</th>
                         <th class="text-end no-sort">Aksi</th>
                     </tr>
@@ -308,6 +331,15 @@ require __DIR__ . '/includes/header.php';
                                     <span class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">Nonaktif</span>
                                 <?php endif; ?>
                             </td>
+                            <td>
+                                <?php if ((int) $u['must_change_password'] === 1): ?>
+                                    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">Wajib ganti password</span>
+                                <?php elseif (!empty($u['password_changed_at'])): ?>
+                                    <span class="cell-sub">Diubah <?= e(tanggal_id(substr((string) $u['password_changed_at'], 0, 10))) ?></span>
+                                <?php else: ?>
+                                    <span class="cell-sub text-muted">Password awal</span>
+                                <?php endif; ?>
+                            </td>
                             <td style="font-size:12.5px" data-order="<?= e($u['created_at']) ?>"><?= e(tanggal_id(substr((string) $u['created_at'], 0, 10))) ?></td>
                             <td>
                                 <div class="table-actions">
@@ -317,7 +349,8 @@ require __DIR__ . '/includes/header.php';
                                             data-nama="<?= e($u['nama']) ?>"
                                             data-username="<?= e($u['username']) ?>"
                                             data-role-id="<?= (int) $u['role_id'] ?>"
-                                            data-aktif="<?= (int) $u['aktif'] ?>">
+                                            data-aktif="<?= (int) $u['aktif'] ?>"
+                                            data-must-change="<?= (int) $u['must_change_password'] ?>">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
 
@@ -505,7 +538,7 @@ require __DIR__ . '/includes/header.php';
                     <div class="col-md-6">
                         <label class="form-label" for="userPassword">Password</label>
                         <input type="password" class="form-control" id="userPassword" name="password"
-                               placeholder="Minimal 6 karakter" autocomplete="new-password">
+                               placeholder="Minimal 8 karakter" autocomplete="new-password">
                         <div class="form-text" id="passwordHint">Wajib diisi untuk pengguna baru.</div>
                     </div>
                     <div class="col-12">
@@ -513,6 +546,13 @@ require __DIR__ . '/includes/header.php';
                             <input class="form-check-input" type="checkbox" role="switch" id="userAktif"
                                    name="aktif" value="1" checked>
                             <label class="form-check-label" for="userAktif">Akun aktif (dapat login)</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="userMustChange"
+                                   name="must_change_password" value="1" checked>
+                            <label class="form-check-label" for="userMustChange">Wajib ganti password saat login berikutnya</label>
                         </div>
                     </div>
                 </div>
@@ -557,11 +597,12 @@ $page_scripts = <<<'JS'
         form.reset();
         document.getElementById('userId').value = '';
         document.getElementById('userAktif').checked = true;
+        document.getElementById('userMustChange').checked = true;
         password.value = '';
         password.required = !isEdit;
         passwordHint.textContent = isEdit
-            ? 'Kosongkan jika tidak ingin mengubah password.'
-            : 'Wajib diisi untuk pengguna baru (minimal 6 karakter).';
+            ? 'Kosongkan jika tidak ingin mengubah password. Minimal 8 karakter, huruf besar, huruf kecil, dan angka.'
+            : 'Wajib diisi untuk pengguna baru. Minimal 8 karakter, huruf besar, huruf kecil, dan angka.';
 
         if (isEdit) {
             document.getElementById('userId').value = trigger.getAttribute('data-id');
@@ -569,6 +610,7 @@ $page_scripts = <<<'JS'
             document.getElementById('userUsername').value = trigger.getAttribute('data-username');
             document.getElementById('userRole').value = trigger.getAttribute('data-role-id');
             document.getElementById('userAktif').checked = trigger.getAttribute('data-aktif') === '1';
+            document.getElementById('userMustChange').checked = trigger.getAttribute('data-must-change') === '1';
             title.textContent = 'Edit Pengguna';
             btn.innerHTML = '<i class="bi bi-save me-1"></i> Simpan Perubahan';
         } else {

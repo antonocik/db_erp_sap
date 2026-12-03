@@ -29,6 +29,11 @@ php -S 0.0.0.0:8000
 - Feedback uses `set_flash()` + redirect (PRG pattern).
 - Database work uses PDO prepared statements; multi-step writes use
   `beginTransaction()` / `commit()` / `rollBack()` and `SELECT ... FOR UPDATE`.
+- Password changes and policy checks use `password_policy_errors()`; profile self-service is
+  `profil.php`. `require_login()` redirects users with `users.must_change_password = 1` to
+  `profil.php?force=1` except for profil/logout/login.
+- Security headers/CSP are emitted by `config/config.php`; keep new external asset origins in
+  the CSP allowlist.
 
 ## Data model invariants
 - `produk.stok` is the current balance; every change also inserts `mutasi_stok`
@@ -64,4 +69,11 @@ php -S 0.0.0.0:8000
 - Test data comes from `database/db_erp_sap.sql`; re-import to reset. Seed dates are relative to
   CURDATE()/NOW(), so dashboard and current-month reports always have data after import.
 - Existing installs run `php database/migrate.php`; new installs just import the SQL file.
+  The runner strips `--`/`/* */` comments before splitting statements.
 - Local DB in this environment: `DB_USER=erp DB_PASS=erp123` for CLI commands.
+- Tests: `DB_USER=erp DB_PASS=erp123 php tests/run.php`; HTTP smoke:
+  `BASE_URL=http://127.0.0.1:12000 bash tests/http_smoke.sh`.
+- Backup: `DB_USER=erp DB_PASS=erp123 php database/backup.php` (defaults to `storage/backups`,
+  14-file retention); restore with `php database/restore.php --file=... --yes` after verification.
+- CI: `.github/workflows/ci.yml` runs lint, schema import, integration tests, backup smoke,
+  and HTTP smoke tests on PHP 8.4 + MySQL 8.

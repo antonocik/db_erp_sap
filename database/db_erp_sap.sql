@@ -64,6 +64,8 @@ CREATE TABLE users (
     nama          VARCHAR(100) NOT NULL,
     username      VARCHAR(50)  NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+    password_changed_at  DATETIME NULL,
     aktif         TINYINT(1) NOT NULL DEFAULT 1,
     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -455,7 +457,8 @@ INSERT INTO schema_migrations (version) VALUES
 ('20261203_backfill_roles_payments'),
 ('20261203_operational_control'),
 ('20261203_payment_permission'),
-('20261203_po_closed_status');
+('20261203_po_closed_status'),
+('20261203_password_hardening');
 
 -- =====================================================================
 --  DATA CONTOH

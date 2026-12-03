@@ -3,3 +3,7 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+storage/backups/*.sql
+storage/backups/*.sql.tmp
+storage/backups/*.sha256
+storage/backups/.backup.lock
