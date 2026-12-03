@@ -1,9 +1,12 @@
-# db_erp_sap — Aplikasi ERP Persediaan
+# Sistem ERP Terpadu — Aplikasi ERP Persediaan
 
 Aplikasi ERP sederhana berbasis **PHP Native + PDO + MySQL/MariaDB + Bootstrap 5** untuk
 mengelola master produk, supplier/customer, pembelian (PO), penjualan (SO), kartu stok,
 jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di dalam
 **database transaction** (`beginTransaction` / `commit` / `rollBack`) agar konsisten.
+
+> Nama aplikasi yang tampil di antarmuka adalah **Sistem ERP Terpadu**. Nama folder,
+> database, dan repository tetap `db_erp_sap` agar instalasi yang sudah berjalan tidak rusak.
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f7a5a.svg" alt="MIT License"></a>
@@ -13,7 +16,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="Dashboard ERP db_erp_sap dengan ringkasan penjualan, pembelian, produk, dan peringatan stok" width="100%">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard Sistem ERP Terpadu dengan ringkasan penjualan, pembelian, produk, dan peringatan stok" width="100%">
 </p>
 
 <p align="center"><em>Dashboard operasional: ringkasan penjualan, pembelian, nilai persediaan, dan peringatan stok.</em></p>

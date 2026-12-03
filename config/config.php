@@ -18,8 +18,8 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
-const APP_NAME            = 'db_erp_sap';
-const APP_SUBTITLE        = 'Sistem ERP Persediaan';
+const APP_NAME            = 'Sistem ERP Terpadu';
+const APP_SUBTITLE        = 'ERP Persediaan';
 const APP_VERSION         = '1.0.0';
 const APP_DEBUG           = false; // set true hanya saat development
 const SESSION_IDLE_TIMEOUT = 1800; // detik (30 menit)

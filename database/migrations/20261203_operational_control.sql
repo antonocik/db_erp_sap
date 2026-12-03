@@ -1,5 +1,5 @@
 -- =====================================================================
---  db_erp_sap - Migration: operational control & finance basics
+--  Sistem ERP Terpadu - Migration: operational control & finance basics
 --  Jalankan sekali pada database yang sudah ada.
 --  Untuk instalasi baru, gunakan database/db_erp_sap.sql.
 -- =====================================================================

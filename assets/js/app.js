@@ -1,5 +1,5 @@
 /* =====================================================================
-   db_erp_sap - Skrip antarmuka bersama
+   Sistem ERP Terpadu - Skrip antarmuka bersama
    ===================================================================== */
 (function () {
     'use strict';

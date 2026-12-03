@@ -1,6 +1,8 @@
 # AGENTS.md — db_erp_sap
 
 ## Project
+Display name: **Sistem ERP Terpadu**. Folder, database, and repository names remain `db_erp_sap`.
+
 Native PHP 8.0+ / PDO / MySQL ERP for inventory: master produk, mitra, PO (partial receipt),
 SO, pembayaran, retur, stock opname, kartu stok, jurnal kas, laba rugi, audit log, user/role
 management. Bootstrap 5 + DataTables via CDN. No Composer/npm.
