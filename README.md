@@ -5,6 +5,19 @@ mengelola master produk, supplier/customer, pembelian (PO), penjualan (SO), kart
 jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di dalam
 **database transaction** (`beginTransaction` / `commit` / `rollBack`) agar konsisten.
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f7a5a.svg" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/PHP-8.0%2B-777BB4?logo=php&logoColor=white" alt="PHP 8.0+">
+  <img src="https://img.shields.io/badge/MySQL-MariaDB-4479A1?logo=mysql&logoColor=white" alt="MySQL / MariaDB">
+  <img src="https://img.shields.io/badge/Bootstrap-5.3-7952B3?logo=bootstrap&logoColor=white" alt="Bootstrap 5">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard ERP db_erp_sap dengan ringkasan penjualan, pembelian, produk, dan peringatan stok" width="100%">
+</p>
+
+<p align="center"><em>Dashboard operasional: ringkasan penjualan, pembelian, nilai persediaan, dan peringatan stok.</em></p>
+
 ---
 
 ## 1. Fitur
@@ -24,13 +37,30 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 ---
 
-## 2. Kebutuhan Sistem
+## 2. Tampilan Aplikasi
+
+Antarmuka memakai tema hijau operasional yang konsisten di seluruh modul, dengan tabel
+interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
+
+| Login | Master Produk |
+| --- | --- |
+| <img src="docs/screenshots/login.png" alt="Halaman login dengan panel visual dan formulir kredensial"> | <img src="docs/screenshots/produk.png" alt="Halaman Master Produk dengan tabel interaktif dan modal tambah produk"> |
+| **Supplier & Customer** | **Kartu Stok** |
+| <img src="docs/screenshots/mitra.png" alt="Halaman Supplier dan Customer dengan tab dan tabel CRUD"> | <img src="docs/screenshots/kartu-stok.png" alt="Laporan Kartu Stok dengan filter dan saldo berjalan"> |
+
+### Invoice siap cetak
+
+<img src="docs/screenshots/invoice.png" alt="Contoh invoice penjualan siap cetak dengan rincian produk dan total" width="100%">
+
+
+## 3. Kebutuhan Sistem
 
 - PHP **8.0+** (diuji pada PHP 8.4) dengan ekstensi `pdo_mysql` (aktif default di XAMPP/Laragon)
 - MySQL 5.7+ / MariaDB 10.3+
 - Browser modern
-- Koneksi internet untuk CDN Bootstrap, Bootstrap Icons, DataTables, jQuery, dan font Inter
-  (opsional: unduh aset tersebut ke `assets/` bila ingin sepenuhnya offline)
+- Koneksi internet untuk CDN Bootstrap, Bootstrap Icons, DataTables, jQuery, serta font
+  Plus Jakarta Sans & IBM Plex Mono (opsional: unduh aset tersebut ke `assets/` bila ingin
+  sepenuhnya offline)
 
 Tidak memerlukan Composer maupun Node.js.
 
@@ -47,7 +77,7 @@ Jika `pdo_mysql` belum muncul di XAMPP, buka `php.ini`, hapus tanda `;` pada
 
 ---
 
-## 3. Struktur Folder
+## 4. Struktur Folder
 
 ```
 db_erp_sap/
@@ -58,7 +88,8 @@ db_erp_sap/
 │   ├── db_erp_sap.sql      # skema + data contoh
 │   └── backups/            # tempat menyimpan dump cadangan
 ├── docs/
-│   └── ERD.md              # relasi tabel & catatan desain
+│   ├── ERD.md              # relasi tabel & catatan desain
+│   └── screenshots/        # gambar dokumentasi untuk README
 ├── storage/
 │   └── logs/               # log aplikasi (opsional)
 ├── assets/
@@ -80,7 +111,9 @@ db_erp_sap/
 ├── kartu_stok.php
 ├── jurnal_keuangan.php
 ├── laporan_labarugi.php
-└── manajemen_user.php
+├── manajemen_user.php
+├── LICENSE                 # lisensi MIT
+└── README.md
 ```
 
 ### Skema database
@@ -96,7 +129,7 @@ Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
 
 ---
 
-## 4. Instalasi di XAMPP (Windows)
+## 5. Instalasi di XAMPP (Windows)
 
 1. **Unduh & pasang XAMPP** dari <https://www.apachefriends.org>, lalu buka **XAMPP Control Panel**
    dan klik **Start** pada **Apache** dan **MySQL**.
@@ -136,7 +169,7 @@ Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
 
 ---
 
-## 5. Instalasi di Laragon (Windows)
+## 6. Instalasi di Laragon (Windows)
 
 1. **Pasang Laragon** dari <https://laragon.org>, buka aplikasi, klik **Start All**
    (Apache/Nginx dan MySQL akan berjalan).
@@ -189,7 +222,7 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 
 ---
 
-## 6. Alur Penggunaan
+## 7. Alur Penggunaan
 
 ### a. Menyiapkan master data
 1. **Master Produk** → *Tambah Produk* → isi kode/SKU, nama, satuan, harga beli, harga jual, stok awal.
@@ -222,7 +255,7 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 
 ---
 
-## 7. Matriks Hak Akses
+## 8. Matriks Hak Akses
 
 | Kemampuan | Admin | Staff Gudang | Staff Purchasing | Staff Sales |
 | --- | :-: | :-: | :-: | :-: |
@@ -240,7 +273,7 @@ setiap aksi POST.
 
 ---
 
-## 8. Catatan Teknis & Keamanan
+## 9. Catatan Teknis & Keamanan
 
 - **Konsistensi stok**: `produk.stok` adalah saldo terkini; setiap perubahan (PO, SO, edit stok)
   juga menulis baris `mutasi_stok` dengan `stok_akhir`. Semua langkah berada dalam satu transaksi
@@ -259,7 +292,7 @@ setiap aksi POST.
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
@@ -273,7 +306,7 @@ setiap aksi POST.
 
 ---
 
-## 10. Reset Data Demo
+## 11. Reset Data Demo
 
 Untuk kembali ke kondisi awal (data contoh):
 
@@ -282,3 +315,17 @@ mysql -u root -p < database/db_erp_sap.sql
 ```
 
 atau impor ulang file SQL melalui phpMyAdmin. **Perintah ini menghapus seluruh data yang ada.**
+
+---
+
+## 12. Lisensi
+
+Proyek ini dilisensikan di bawah **MIT License**. Teks lengkap tersedia di
+[`LICENSE`](LICENSE).
+
+Copyright (c) 2026 antonocik
+
+Anda bebas menggunakan, menyalin, memodifikasi, menggabungkan, menerbitkan,
+mendistribusikan, mensublisensikan, dan/atau menjual salinan perangkat lunak ini,
+dengan tetap menyertakan pemberitahuan hak cipta dan izin MIT pada semua salinan
+atau bagian substansial dari perangkat lunak.
