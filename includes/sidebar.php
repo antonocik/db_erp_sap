@@ -16,12 +16,16 @@ $menu = [
         ['key' => 'produk', 'label' => 'Master Produk', 'icon' => 'bi-box-seam', 'href' => 'produk.php'],
         ['key' => 'mitra', 'label' => 'Supplier & Customer', 'icon' => 'bi-people', 'href' => 'mitra.php'],
     ],
-    'Transaksi' => [
-        ['key' => 'pembelian', 'label' => 'Pembelian (PO)', 'icon' => 'bi-cart-plus', 'href' => 'pembelian.php'],
-        ['key' => 'penjualan', 'label' => 'Penjualan (SO)', 'icon' => 'bi-receipt', 'href' => 'penjualan.php'],
+    'Purchasing' => [
+        ['key' => 'pembelian', 'label' => 'Purchase Order (PO)', 'icon' => 'bi-cart-plus', 'href' => 'pembelian.php'],
     ],
-    'Laporan & Keuangan' => [
+    'Inventory' => [
         ['key' => 'kartu_stok', 'label' => 'Kartu Stok', 'icon' => 'bi-journal-text', 'href' => 'kartu_stok.php'],
+    ],
+    'Sales' => [
+        ['key' => 'penjualan', 'label' => 'Sales Order (SO)', 'icon' => 'bi-receipt', 'href' => 'penjualan.php'],
+    ],
+    'Laporan' => [
         ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'roles' => ['Admin']],
         ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'roles' => ['Admin']],
     ],
@@ -49,7 +53,10 @@ $menu = [
             <?php if ($visible): ?>
                 <div class="sidebar-group"><?= e($group) ?></div>
                 <?php foreach ($visible as $item): ?>
-                    <a class="sidebar-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= e($item['href']) ?>">
+                    <a class="sidebar-link <?= $active === $item['key'] ? 'active' : '' ?>"
+                       href="<?= e($item['href']) ?>"
+                       title="<?= e($item['label']) ?>"
+                       <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
                         <i class="bi <?= e($item['icon']) ?>"></i>
                         <span><?= e($item['label']) ?></span>
                     </a>

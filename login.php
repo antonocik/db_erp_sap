@@ -5,41 +5,17 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 
 if (is_logged_in()) {
-    redirect('index.php');
-}
-
-$error    = null;
-$username = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    verify_csrf();
-    $username = trim((string) post('username', ''));
-    $password = (string) post('password', '');
-
-    if ($username === '' || $password === '') {
-        $error = 'Username dan password wajib diisi.';
-    } else {
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE username = ? LIMIT 1');
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
-
-        if (!$user || !password_verify($password, $user['password_hash'])) {
-            $error = 'Username atau password salah.';
-        } elseif ((int) $user['aktif'] !== 1) {
-            $error = 'Akun Anda dinonaktifkan. Hubungi administrator.';
-        } else {
-            session_regenerate_id(true);
-            $_SESSION['user'] = [
-                'id'       => (int) $user['id'],
-                'nama'     => $user['nama'],
-                'username' => $user['username'],
-                'role'     => $user['role'],
-            ];
-            set_flash('success', 'Selamat datang kembali, ' . $user['nama'] . '!');
-            redirect('index.php');
-        }
+    if (!session_expired()) {
+        redirect('index.php');
     }
+
+    $_SESSION = [];
+    session_regenerate_id(true);
 }
+
+$flash    = get_flash();
+$username = (string) ($_SESSION['login_username'] ?? '');
+unset($_SESSION['login_username']);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -82,28 +58,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <h4 class="mb-1">Masuk ke akun Anda</h4>
             <p class="text-muted-2 mb-4" style="font-size:13px">Gunakan kredensial yang diberikan administrator.</p>
 
-            <?php if ($error): ?>
-                <div class="alert alert-danger d-flex align-items-start gap-2">
-                    <i class="bi bi-exclamation-triangle-fill mt-1"></i>
-                    <div><?= e($error) ?></div>
+            <?php if ($flash): ?>
+                <div class="alert alert-<?= e($flash['type']) ?> d-flex align-items-start gap-2" role="alert">
+                    <i class="bi <?= $flash['type'] === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?> mt-1"></i>
+                    <div><?= e($flash['message']) ?></div>
                 </div>
             <?php endif; ?>
 
-            <form method="post" autocomplete="off">
+            <form method="post" action="proses_login.php" autocomplete="on">
                 <?= csrf_field() ?>
                 <div class="mb-3">
                     <label class="form-label required" for="username">Username</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-person"></i></span>
                         <input type="text" class="form-control" id="username" name="username"
-                               value="<?= e($username) ?>" placeholder="contoh: admin" required autofocus>
+                               value="<?= e($username) ?>" placeholder="contoh: admin"
+                               maxlength="50" autocomplete="username" required autofocus>
                     </div>
                 </div>
                 <div class="mb-4">
                     <label class="form-label required" for="password">Password</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                        <input type="password" class="form-control" id="password" name="password" placeholder="••••••••" required>
+                        <input type="password" class="form-control" id="password" name="password"
+                               placeholder="••••••••" maxlength="255" autocomplete="current-password" required>
                         <button class="btn btn-light border" type="button" id="togglePassword" tabindex="-1" aria-label="Tampilkan password">
                             <i class="bi bi-eye"></i>
                         </button>

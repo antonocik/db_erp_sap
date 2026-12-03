@@ -11,7 +11,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 | Modul | Fitur |
 | --- | --- |
-| Login & hak akses | Login, logout, tabel `roles` + permissions, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan, idle timeout 30 menit, tabel `roles` + permissions, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, nama, satuan PCS/KG/BOX, harga beli, harga jual, stok), tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx) |
 | Pembelian (PO) | Buat PO multi-item dinamis, status Draft → Completed, tombol **Terima Barang** membuat dokumen **Goods Receipt** (`penerimaan_barang`) + menambah stok + mutasi + jurnal kas keluar |
@@ -53,10 +53,13 @@ db_erp_sap/
 ├── assets/
 │   ├── css/style.css
 │   └── js/app.js
-├── header.php              # layout atas + sidebar
-├── sidebar.php             # menu (difilter sesuai role)
-├── footer.php              # penutup layout + library JS
-├── login.php / logout.php
+├── includes/
+│   ├── header.php          # layout atas + topbar
+│   ├── sidebar.php         # menu (difilter sesuai role)
+│   └── footer.php          # penutup layout + library JS
+├── login.php               # halaman login
+├── proses_login.php        # verifikasi password + session
+├── logout.php
 ├── index.php               # dashboard
 ├── produk.php
 ├── mitra.php

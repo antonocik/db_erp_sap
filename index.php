@@ -5,14 +5,42 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 require_login();
 
+$totalPenjualanBulan = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total), 0)
+     FROM penjualan
+     WHERE status = 'Delivered'
+       AND DATE(delivered_at) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+)->fetchColumn();
+
+$totalPembelian = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total), 0)
+     FROM pembelian
+     WHERE status = 'Completed'"
+)->fetchColumn();
+
+$totalPembelianBulan = (float) $pdo->query(
+    "SELECT COALESCE(SUM(total), 0)
+     FROM pembelian
+     WHERE status = 'Completed'
+       AND DATE(received_at) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+)->fetchColumn();
+
 $totalProduk = (int) $pdo->query('SELECT COUNT(*) FROM produk')->fetchColumn();
 $nilaiStok   = (float) $pdo->query('SELECT COALESCE(SUM(stok * harga_beli), 0) FROM produk')->fetchColumn();
-$poDraft     = (int) $pdo->query("SELECT COUNT(*) FROM pembelian WHERE status = 'Draft'")->fetchColumn();
-$soDraft     = (int) $pdo->query("SELECT COUNT(*) FROM penjualan WHERE status = 'Draft'")->fetchColumn();
-$omzetBulan  = (float) $pdo->query(
-    "SELECT COALESCE(SUM(total), 0) FROM penjualan
-     WHERE status = 'Delivered' AND DATE(delivered_at) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+
+$stokMenipisCount = (int) $pdo->query(
+    'SELECT COUNT(*) FROM produk WHERE stok <= ' . STOK_MINIMUM
 )->fetchColumn();
+
+$stokMenipis = $pdo->query(
+    'SELECT * FROM produk
+     WHERE stok <= ' . STOK_MINIMUM . '
+     ORDER BY stok ASC, nama ASC
+     LIMIT 5'
+)->fetchAll();
+
+$poDraft = (int) $pdo->query("SELECT COUNT(*) FROM pembelian WHERE status = 'Draft'")->fetchColumn();
+$soDraft = (int) $pdo->query("SELECT COUNT(*) FROM penjualan WHERE status = 'Draft'")->fetchColumn();
 
 $mutasiTerakhir = $pdo->query(
     'SELECT m.*, p.kode, p.nama, p.satuan
@@ -22,35 +50,34 @@ $mutasiTerakhir = $pdo->query(
      LIMIT 8'
 )->fetchAll();
 
-$stokMenipis = $pdo->query(
-    'SELECT * FROM produk WHERE stok <= 10 ORDER BY stok ASC, nama ASC LIMIT 5'
-)->fetchAll();
-
 $poTerbaru = $pdo->query(
     'SELECT p.*, m.nama AS supplier_nama
      FROM pembelian p
      JOIN mitra m ON m.id = p.supplier_id
-     ORDER BY p.id DESC LIMIT 5'
+     ORDER BY p.id DESC
+     LIMIT 5'
 )->fetchAll();
 
 $soTerbaru = $pdo->query(
     'SELECT p.*, m.nama AS customer_nama
      FROM penjualan p
      JOIN mitra m ON m.id = p.customer_id
-     ORDER BY p.id DESC LIMIT 5'
+     ORDER BY p.id DESC
+     LIMIT 5'
 )->fetchAll();
 
-$page_title = 'Dashboard';
-$active     = 'dashboard';
+$page_title    = 'Dashboard';
+$page_subtitle = 'Ringkasan operasional ' . APP_COMPANY;
+$active        = 'dashboard';
 
-require __DIR__ . '/header.php';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <div class="page-heading">
     <div>
         <div class="breadcrumb-mini"><i class="bi bi-house-door"></i> Beranda</div>
-        <h1>Halo, <?= e(auth_user()["nama"]) ?> <i class="bi bi-emoji-smile text-warning"></i></h1>
-        <p>Ringkasan operasional <?= APP_COMPANY ?> hari ini.</p>
+        <h1>Halo, <?= e(auth_user()['nama']) ?> <i class="bi bi-emoji-smile text-warning"></i></h1>
+        <p>Ringkasan penjualan, pembelian, produk, dan peringatan stok hari ini.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if (has_role('Admin', 'Staff Purchasing')): ?>
@@ -66,44 +93,62 @@ require __DIR__ . '/header.php';
     </div>
 </div>
 
-<div class="row g-3 mb-4">
-    <div class="col-6 col-xl-3">
-        <div class="stat-card">
-            <div class="stat-icon blue"><i class="bi bi-box-seam"></i></div>
-            <div>
-                <div class="stat-label">Total Produk</div>
-                <div class="stat-value"><?= number_format($totalProduk, 0, ',', '.') ?></div>
-                <div class="stat-hint">Item material terdaftar</div>
-            </div>
+<?php if ($stokMenipisCount > 0): ?>
+    <div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-3" role="alert">
+        <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+        <div class="flex-grow-1">
+            <strong>Peringatan stok menipis.</strong>
+            <?= number_format($stokMenipisCount, 0, ',', '.') ?> produk berada pada atau di bawah batas
+            <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit.
+            <a href="produk.php" class="alert-link">Kelola produk</a>
         </div>
     </div>
+<?php endif; ?>
+
+<div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">
         <div class="stat-card">
             <div class="stat-icon green"><i class="bi bi-cash-coin"></i></div>
             <div>
-                <div class="stat-label">Nilai Persediaan</div>
-                <div class="stat-value"><?= rupiah($nilaiStok) ?></div>
-                <div class="stat-hint">Harga beli &times; stok</div>
+                <div class="stat-label">Total Penjualan</div>
+                <div class="stat-value"><?= rupiah($totalPenjualanBulan) ?></div>
+                <div class="stat-hint">
+                    Bulan ini &middot;
+                    <?= number_format($soDraft, 0, ',', '.') ?> SO draft
+                </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
         <div class="stat-card">
-            <div class="stat-icon amber"><i class="bi bi-cart-plus"></i></div>
+            <div class="stat-icon blue"><i class="bi bi-cart-check"></i></div>
             <div>
-                <div class="stat-label">PO Menunggu</div>
-                <div class="stat-value"><?= number_format($poDraft, 0, ',', '.') ?></div>
-                <div class="stat-hint">Belum diterima barangnya</div>
+                <div class="stat-label">Total Pembelian</div>
+                <div class="stat-value"><?= rupiah($totalPembelian) ?></div>
+                <div class="stat-hint">
+                    Bulan ini <?= rupiah($totalPembelianBulan) ?> &middot;
+                    <?= number_format($poDraft, 0, ',', '.') ?> PO draft
+                </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
         <div class="stat-card">
-            <div class="stat-icon violet"><i class="bi bi-receipt"></i></div>
+            <div class="stat-icon violet"><i class="bi bi-box-seam"></i></div>
             <div>
-                <div class="stat-label">Omzet Bulan Ini</div>
-                <div class="stat-value"><?= rupiah($omzetBulan) ?></div>
-                <div class="stat-hint"><?= number_format($soDraft, 0, ',', '.') ?> SO belum diproses</div>
+                <div class="stat-label">Jumlah Produk</div>
+                <div class="stat-value"><?= number_format($totalProduk, 0, ',', '.') ?></div>
+                <div class="stat-hint">Nilai persediaan <?= rupiah($nilaiStok) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-icon amber"><i class="bi bi-exclamation-triangle"></i></div>
+            <div>
+                <div class="stat-label">Stok Menipis</div>
+                <div class="stat-value"><?= number_format($stokMenipisCount, 0, ',', '.') ?></div>
+                <div class="stat-hint">Ambang &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?> unit</div>
             </div>
         </div>
     </div>
@@ -134,7 +179,7 @@ require __DIR__ . '/header.php';
                         <?php endif; ?>
                         <?php foreach ($mutasiTerakhir as $m): ?>
                             <tr>
-                                <td class="text-muted" style="font-size:12px"><?= e(datetime_id($m['tanggal'])) ?></td>
+                                <td class="text-muted" style="font-size:12px" data-order="<?= e($m['tanggal']) ?>"><?= e(datetime_id($m['tanggal'])) ?></td>
                                 <td>
                                     <div class="cell-title"><?= e($m['nama']) ?></div>
                                     <div class="cell-sub mono"><?= e($m['kode']) ?></div>
@@ -154,8 +199,10 @@ require __DIR__ . '/header.php';
     <div class="col-lg-4">
         <div class="card h-100">
             <div class="card-header">
-                <h6><i class="bi bi-exclamation-triangle me-1 text-warning"></i> Stok Menipis</h6>
-                <span class="ms-auto badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">&le; 10</span>
+                <h6><i class="bi bi-exclamation-triangle me-1 text-warning"></i> Peringatan Stok Menipis</h6>
+                <span class="ms-auto badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                    &le; <?= number_format(STOK_MINIMUM, 0, ',', '.') ?>
+                </span>
             </div>
             <div class="card-body pt-2">
                 <?php if (!$stokMenipis): ?>
@@ -236,4 +283,4 @@ require __DIR__ . '/header.php';
     </div>
 </div>
 
-<?php require __DIR__ . '/footer.php'; ?>
+<?php require __DIR__ . '/includes/footer.php'; ?>

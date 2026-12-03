@@ -137,7 +137,7 @@ $nilaiStok   = 0.0;
 $stokMenipis = 0;
 foreach ($produkList as $p) {
     $nilaiStok += (float) $p['stok'] * (float) $p['harga_beli'];
-    if ((float) $p['stok'] <= 10) {
+    if ((float) $p['stok'] <= STOK_MINIMUM) {
         $stokMenipis++;
     }
 }
@@ -145,7 +145,7 @@ foreach ($produkList as $p) {
 $page_title = 'Master Produk';
 $active     = 'produk';
 
-require __DIR__ . '/header.php';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <div class="page-heading">
@@ -219,7 +219,7 @@ require __DIR__ . '/header.php';
                         $stok = (float) $p['stok'];
                         if ($stok <= 0) {
                             $statusHtml = '<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">Habis</span>';
-                        } elseif ($stok <= 10) {
+                        } elseif ($stok <= STOK_MINIMUM) {
                             $statusHtml = '<span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">Menipis</span>';
                         } else {
                             $statusHtml = '<span class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle">Tersedia</span>';
@@ -382,5 +382,5 @@ $page_scripts = <<<'JS'
 })();
 JS;
 
-require __DIR__ . '/footer.php';
+require __DIR__ . '/includes/footer.php';
 ?>

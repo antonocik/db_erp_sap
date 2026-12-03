@@ -281,7 +281,8 @@ INSERT INTO produk (id, kode, nama, satuan, harga_beli, harga_jual, stok) VALUES
 (2, 'SKU-002', 'Tinta Printer Hitam',   'PCS', 85000,  110000, 40),
 (3, 'SKU-003', 'Gula Pasir Premium',    'KG',  14000,  17000,  250),
 (4, 'SKU-004', 'Kertas Fotocopy F4',    'BOX', 210000, 245000, 30),
-(5, 'SKU-005', 'Minyak Goreng Kemasan', 'BOX', 165000, 185000, 60);
+(5, 'SKU-005', 'Minyak Goreng Kemasan', 'BOX', 165000, 185000, 60),
+(6, 'SKU-006', 'Plastik Wrapping', 'PCS', 12000, 18000, 5);
 
 INSERT INTO mitra (id, tipe, kode, nama, alamat, telepon, email) VALUES
 (1, 'supplier', 'SUP-001', 'PT Sinar Jaya Paper',    'Jl. Industri Raya No. 12, Bekasi',   '021-8899001',    'sales@sinarjaya.co.id'),
@@ -311,7 +312,8 @@ INSERT INTO mutasi_stok (tanggal, produk_id, ref_type, ref_id, ref_no, keteranga
 (DATE_SUB(NOW(), INTERVAL 30 DAY), 2, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 40,  0, 40),
 (DATE_SUB(NOW(), INTERVAL 30 DAY), 3, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 250, 0, 250),
 (DATE_SUB(NOW(), INTERVAL 30 DAY), 4, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 15,  0, 15),
-(DATE_SUB(NOW(), INTERVAL 30 DAY), 5, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 60,  0, 60);
+(DATE_SUB(NOW(), INTERVAL 30 DAY), 5, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 60,  0, 60),
+(DATE_SUB(NOW(), INTERVAL 30 DAY), 6, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal persediaan', 5,   0, 5);
 
 -- PO 1 : sudah diterima (Completed) -> stok bertambah
 INSERT INTO pembelian (id, no_po, tanggal, supplier_id, status, total, catatan, created_by, received_at) VALUES

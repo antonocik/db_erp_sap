@@ -326,7 +326,7 @@ if (query('mode') === 'create') {
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
     );
 
-    require __DIR__ . '/header.php';
+    require __DIR__ . '/includes/header.php';
     ?>
 
     <div class="page-heading">
@@ -535,7 +535,7 @@ if (query('mode') === 'create') {
 })();
 JS;
 
-    require __DIR__ . '/footer.php';
+    require __DIR__ . '/includes/footer.php';
     exit;
 }
 
@@ -565,7 +565,7 @@ foreach ($daftarPO as $po) {
     }
 }
 
-require __DIR__ . '/header.php';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <div class="page-heading">
@@ -799,5 +799,5 @@ $page_scripts = <<<'JS'
 })();
 JS;
 
-require __DIR__ . '/footer.php';
+require __DIR__ . '/includes/footer.php';
 ?>

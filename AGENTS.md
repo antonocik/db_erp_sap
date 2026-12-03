@@ -17,8 +17,9 @@ php -S 0.0.0.0:8000
 ## Conventions
 - Every page starts with `require_once __DIR__ . '/config/config.php'; require_login();`
   (admin-only pages also call `require_role('Admin')`).
-- Layout: set `$page_title`, `$active`, then `require header.php`; close with `footer.php`.
-  Page JS is assigned to `$page_scripts` as a nowdoc before footer.
+- Layout: set `$page_title`, `$active`, then `require __DIR__ . '/includes/header.php'`;
+  close with `require __DIR__ . '/includes/footer.php'`. Page JS is assigned to `$page_scripts`
+  as a nowdoc before footer.
 - Output escaping: `e()`. Money: `rupiah()`. Qty: `format_qty()`. Dates: `tanggal_id()`.
 - Forms: include `csrf_field()`; every POST handler calls `verify_csrf()`.
 - Feedback uses `set_flash()` + redirect (PRG pattern).
@@ -44,7 +45,10 @@ php -S 0.0.0.0:8000
 - Staff Sales: manage mitra, create SO, deliver SO.
 
 ## Gotchas
-- `APP_DEBUG` in `config/config.php` controls whether DB error details are shown; set false in production.
+- `APP_DEBUG` in `config/config.php` controls whether DB error details are shown; default false.
+- Login is split: `login.php` renders the form, `proses_login.php` verifies POST + password_verify.
+  Sessions expire after `SESSION_IDLE_TIMEOUT` (30 minutes) and failed logins are throttled.
+- `STOK_MINIMUM` (default 10) drives low-stock warnings on dashboard and produk.
 - Do not use `mb_*` functions (mbstring may be disabled); `name_initials()` is ASCII-safe.
 - `config/database.php` reads env vars for credentials; defaults match XAMPP/Laragon.
 - Pages use relative links; app can live in any subdirectory.

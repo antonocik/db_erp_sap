@@ -176,7 +176,7 @@ foreach ($users as $u) {
 $page_title = 'Manajemen User';
 $active     = 'users';
 
-require __DIR__ . '/header.php';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <div class="page-heading">
@@ -411,5 +411,5 @@ $page_scripts = <<<'JS'
 })();
 JS;
 
-require __DIR__ . '/footer.php';
+require __DIR__ . '/includes/footer.php';
 ?>

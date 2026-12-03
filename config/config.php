@@ -21,7 +21,9 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 const APP_NAME            = 'db_erp_sap';
 const APP_SUBTITLE        = 'Sistem ERP Persediaan';
 const APP_VERSION         = '1.0.0';
-const APP_DEBUG           = true; // set false di server produksi
+const APP_DEBUG           = false; // set true hanya saat development
+const SESSION_IDLE_TIMEOUT = 1800; // detik (30 menit)
+const STOK_MINIMUM        = 10;
 const APP_COMPANY         = 'PT Sumber Rejeki Abadi';
 const APP_COMPANY_ADDRESS = 'Jl. Raya Industri No. 88, Jakarta Timur 13910';
 const APP_COMPANY_PHONE   = '(021) 555-0188';
@@ -273,11 +275,32 @@ function is_logged_in(): bool
     return auth_user() !== null;
 }
 
+function session_expired(): bool
+{
+    if (!is_logged_in()) {
+        return false;
+    }
+
+    $lastActivity = (int) ($_SESSION['last_activity'] ?? 0);
+
+    return $lastActivity > 0 && (time() - $lastActivity) > SESSION_IDLE_TIMEOUT;
+}
+
 function require_login(): void
 {
     if (!is_logged_in()) {
+        set_flash('warning', 'Silakan login terlebih dahulu untuk membuka halaman tersebut.');
         redirect('login.php');
     }
+
+    if (session_expired()) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        set_flash('warning', 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan login kembali.');
+        redirect('login.php');
+    }
+
+    $_SESSION['last_activity'] = time();
 }
 
 function current_role(): string

@@ -2,20 +2,27 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/../config/config.php';
 require_login();
 
-$page_title = $page_title ?? 'Dashboard';
-$active     = $active ?? '';
-$flash      = get_flash();
-$user       = auth_user();
-$initials   = name_initials($user['nama'] ?? '');
+$page_title    = $page_title ?? 'Dashboard';
+$page_subtitle = $page_subtitle ?? '';
+$active        = $active ?? '';
+$flash         = get_flash();
+$user          = auth_user();
+$initials      = name_initials($user['nama'] ?? '');
+$flashIcon     = [
+    'success' => 'bi-check-circle-fill',
+    'danger'  => 'bi-exclamation-octagon-fill',
+    'warning' => 'bi-exclamation-triangle-fill',
+][$flash['type'] ?? ''] ?? 'bi-info-circle-fill';
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
     <title><?= e($page_title) ?> &middot; <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,7 +44,7 @@ $initials   = name_initials($user['nama'] ?? '');
 
             <div class="topbar-title">
                 <h6><?= e($page_title) ?></h6>
-                <small><?= e(tanggal_id(date('Y-m-d'), true)) ?></small>
+                <small><?= e($page_subtitle !== '' ? $page_subtitle : tanggal_id(date('Y-m-d'), true)) ?></small>
             </div>
 
             <div class="topbar-actions">
@@ -81,7 +88,7 @@ $initials   = name_initials($user['nama'] ?? '');
         <main class="app-content">
             <?php if ($flash): ?>
                 <div class="alert alert-<?= e($flash['type']) ?> alert-dismissible fade show shadow-sm" role="alert" data-auto-dismiss="1">
-                    <i class="bi bi-info-circle me-1"></i><?= e($flash['message']) ?>
+                    <i class="bi <?= e($flashIcon) ?> me-1"></i><?= e($flash['message']) ?>
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
                 </div>
             <?php endif; ?>

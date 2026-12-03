@@ -185,7 +185,7 @@ $sumberBadge = [
 $page_title = 'Jurnal Keuangan';
 $active     = 'jurnal';
 
-require __DIR__ . '/header.php';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <div class="page-heading">
@@ -402,4 +402,4 @@ require __DIR__ . '/header.php';
     </div>
 </div>
 
-<?php require __DIR__ . '/footer.php'; ?>
+<?php require __DIR__ . '/includes/footer.php'; ?>
