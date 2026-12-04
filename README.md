@@ -41,7 +41,7 @@ memperhatikan pengaturan reduced motion. Perubahan stok dan kas dijalankan dalam
 | Batch & barcode | Input scanner barcode pada PO/SO, lookup barcode, peta batch/expiry, pelacakan mutasi batch, FEFO saat pengeluaran dan blokir batch kedaluwarsa |
 | Stock Opname | Sesi hitung fisik per gudang, simpan hasil, dan sesuaikan saldo fisik terkini + mutasi `opname` |
 | Saran Pengadaan | Hitung kebutuhan restock dari stok minimum/maksimum dan PO terbuka, lalu buat PO Draft untuk ditinjau |
-| Aging Piutang & Utang | Kelompokkan saldo terbuka berdasarkan jatuh tempo; Sales melihat piutang dan Purchasing melihat utang sesuai hak akses |
+| Aging Piutang & Utang | Kelompokkan saldo terbuka berdasarkan jatuh tempo dan ekspor laporan CSV; Sales melihat piutang dan Purchasing melihat utang sesuai hak akses |
 | Persetujuan | PO/SO bernilai minimal Rp 10.000.000 menunggu persetujuan Admin terpisah sebelum penerimaan/pengiriman |
 | Lampiran Transaksi | Dokumen pendukung PDF/JPG/PNG maksimal 8 MB disimpan di luar web root dan disajikan setelah pemeriksaan hak akses |
 | Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |

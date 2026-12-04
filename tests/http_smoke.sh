@@ -80,4 +80,14 @@ for path in "${!PAGE_MARKERS[@]}"; do
     echo "PASS $path"
 done
 
+curl -fsS -D "$LOGIN_PAGE" -b "$COOKIE_JAR" \
+    "$BASE_URL/aging.php?export=csv" -o "$PAGE_BODY"
+if ! grep -qi '^Content-Type: text/csv' "$LOGIN_PAGE" ||
+   ! grep -q 'Jenis,.*Mitra' "$PAGE_BODY" ||
+   ! grep -q 'TOTAL SISA' "$PAGE_BODY"; then
+    echo "FAIL aging CSV export did not include its expected headers and totals"
+    exit 1
+fi
+echo "PASS aging CSV export"
+
 echo "HTTP smoke tests passed"

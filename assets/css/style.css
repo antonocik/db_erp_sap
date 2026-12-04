@@ -307,7 +307,7 @@ a {
     color: #fff;
     font-size: 12.5px;
     white-space: nowrap;
-    overflow: hidden;
+    overflow-x: hidden;
     text-overflow: ellipsis;
 }
 
@@ -1842,11 +1842,37 @@ table.dataTable > tbody > tr > td {
 /* ---------------------------------------------------------------- login */
 .auth-page {
     grid-template-columns: 1.08fr 0.92fr;
-    background: var(--surface);
+    position: relative;
+    isolation: isolate;
+    overflow-x: hidden;
+    background:
+        radial-gradient(ellipse at 4% 2%, rgba(59, 112, 82, 0.14), transparent 42%),
+        radial-gradient(ellipse at 94% 96%, rgba(185, 155, 98, 0.13), transparent 38%),
+        linear-gradient(135deg, #f7f8f5 0%, #edf1ec 52%, #f5f4ef 100%);
+    background-size: 150% 150%, 145% 145%, 100% 100%;
+    animation: ambientDrift 34s ease-in-out infinite alternate;
+}
+
+.auth-page::after {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    width: 580px;
+    height: 580px;
+    top: -340px;
+    right: -170px;
+    border: 1px solid rgba(59, 112, 82, 0.12);
+    border-radius: 50%;
+    box-shadow:
+        0 0 0 42px rgba(59, 112, 82, 0.035),
+        0 0 0 92px rgba(59, 112, 82, 0.025);
+    pointer-events: none;
 }
 
 .auth-visual {
+    z-index: 1;
     padding: 64px 60px;
+    overflow: hidden;
     background:
         radial-gradient(circle at 20% 8%, rgba(59, 112, 82, 0.1), transparent 36%),
         radial-gradient(circle at 92% 82%, rgba(185, 155, 98, 0.08), transparent 34%),
@@ -1948,18 +1974,36 @@ table.dataTable > tbody > tr > td {
 }
 
 .auth-panel {
-    background: #f0f2ee;
+    position: relative;
+    z-index: 1;
+    background: transparent;
     padding: 40px;
 }
 
 .auth-card {
+    position: relative;
     width: 100%;
     max-width: 430px;
     padding: 36px 36px 30px;
-    background: #fff;
-    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.92);
     border-radius: 18px;
-    box-shadow: var(--shadow-md);
+    box-shadow:
+        0 28px 72px -42px rgba(32, 54, 43, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    -webkit-backdrop-filter: blur(20px) saturate(1.08);
+    backdrop-filter: blur(20px) saturate(1.08);
+    animation: uiRise 0.58s cubic-bezier(0.2, 0.7, 0.25, 1) both;
+}
+
+.auth-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 28px auto;
+    height: 2px;
+    border-radius: 0 0 4px 4px;
+    background: linear-gradient(90deg, transparent, rgba(59, 112, 82, 0.6), rgba(185, 155, 98, 0.5), transparent);
+    pointer-events: none;
 }
 
 .auth-card .brand-mark {

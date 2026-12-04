@@ -256,7 +256,8 @@ jangan memberikan `user.manage`, `audit.view`, atau akses penuh jika tidak diper
 2. Tinjau piutang/utang tertunggak dan tanggal jatuh tempo dari dashboard serta halaman
    pembayaran.
 3. Tinjau **Aging Piutang & Utang** untuk mengelompokkan saldo terbuka menurut umur
-   terhadap tanggal jatuh tempo. Akses piutang/utang mengikuti izin pembayaran masing-masing.
+   terhadap tanggal jatuh tempo. Akses piutang/utang mengikuti izin pembayaran masing-masing;
+   gunakan **Unduh CSV** untuk menyiapkan daftar tindak lanjut.
 4. **Jurnal Keuangan** mencatat arus kas; **Buku Besar** mencatat jurnal debit/kredit.
    Tinjau nomor jurnal, tanggal, akun, dan keseimbangan debit-kredit di Buku Besar.
 5. Tinjau **Laporan Laba Rugi** dengan rentang tanggal yang sama dan gunakan Export CSV

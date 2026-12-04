@@ -61,6 +61,41 @@ foreach ($documents as $document) {
     $totalOpen += (float) $document['sisa'];
 }
 
+if (query('export', '') === 'csv') {
+    $filename = 'aging-' . $type . '-' . date('Ymd') . '.csv';
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('X-Content-Type-Options: nosniff');
+    $output = fopen('php://output', 'wb');
+    if ($output === false) {
+        throw new RuntimeException('File export CSV tidak dapat dibuat.');
+    }
+
+    fwrite($output, "\xEF\xBB\xBF");
+    fputcsv($output, ['Jenis', 'Nomor Dokumen', 'Mitra', 'Tanggal', 'Jatuh Tempo', 'Kelompok Umur', 'Total', 'Terbayar', 'Sisa']);
+    $safeText = static function (mixed $value): string {
+        $value = (string) $value;
+        return preg_match('/^[\t\r\n ]*[=+\-@]/', $value) === 1 ? "'" . $value : $value;
+    };
+    foreach ($documents as $document) {
+        fputcsv($output, [
+            ucfirst((string) $document['tipe']),
+            $safeText($document['no_dokumen'] ?? ''),
+            $safeText($document['mitra']),
+            (string) ($document['tanggal'] ?? ''),
+            (string) ($document['jatuh_tempo'] ?? ''),
+            (string) $document['kelompok'],
+            number_format((float) $document['total'], 2, '.', ''),
+            number_format((float) $document['total_dibayar'], 2, '.', ''),
+            number_format((float) $document['sisa'], 2, '.', ''),
+        ]);
+    }
+    fputcsv($output, []);
+    fputcsv($output, ['', '', '', '', '', '', '', 'TOTAL SISA', number_format($totalOpen, 2, '.', '')]);
+    fclose($output);
+    exit;
+}
+
 $page_title = 'Aging Piutang & Utang';
 $active = 'aging';
 require __DIR__ . '/includes/header.php';
@@ -76,6 +111,7 @@ require __DIR__ . '/includes/header.php';
         <a class="btn <?= $type === 'all' ? 'btn-primary' : 'btn-light border' ?>" href="aging.php">Semua</a>
         <a class="btn <?= $type === 'piutang' ? 'btn-primary' : 'btn-light border' ?>" href="aging.php?tipe=piutang">Piutang</a>
         <a class="btn <?= $type === 'utang' ? 'btn-primary' : 'btn-light border' ?>" href="aging.php?tipe=utang">Utang</a>
+        <a class="btn btn-outline-success" href="aging.php?export=csv<?= $type !== 'all' ? '&amp;tipe=' . rawurlencode($type) : '' ?>"><i class="bi bi-file-earmark-excel me-1"></i> Unduh CSV</a>
     </div>
 </div>
 
