@@ -48,6 +48,7 @@ memperhatikan pengaturan reduced motion. Perubahan stok dan kas dijalankan dalam
 | Buku Besar | Chart of accounts, jurnal debit/kredit seimbang, laporan saldo akun; posting akrual otomatis saat penerimaan PO, pengiriman SO, pembayaran, dan retur |
 | Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
 | Manajemen User | CRUD user, unggah foto profil JPG/PNG/WebP (maks. 2 MB), atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
+| Profil Perusahaan | Admin dapat mengubah nama, alamat, telepon, email, NPWP, serta informasi rekening yang dicetak pada invoice dan laporan |
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
 
 Panduan langkah demi langkah untuk Gudang, Purchasing, Sales, Keuangan, dan Admin tersedia
@@ -126,6 +127,8 @@ db_erp_sap/
 ├── database/
 │   ├── db_erp_sap.sql      # skema + data contoh
 │   ├── migrate.php         # runner migrasi idempotent
+│   ├── seed_1500_demo.sql  # seed data demo tambahan
+│   ├── seed_1500_demo.php  # runner seed data demo transaksional
 │   ├── migrations/         # migrasi kontrol operasional, multi-gudang, batch, dan akuntansi
 │   ├── backup.php          # backup mysqldump + checksum + retensi
 │   └── restore.php         # restore dengan konfirmasi --yes
@@ -206,6 +209,7 @@ Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
    - Buka <http://localhost/phpmyadmin>
    - Klik tab **Import** → **Choose File** → pilih `database/db_erp_sap.sql`
    - Klik **Go**. File SQL sudah membuat database `db_erp_sap` beserta tabel dan data contoh.
+   - Untuk menambahkan dataset demo besar, jalankan `php database/seed_1500_demo.php` dari folder aplikasi.
 4. **Periksa koneksi** di `config/database.php`:
    ```php
    define('DB_HOST', '127.0.0.1');
@@ -310,9 +314,15 @@ php database/migrate.php
 
 Runner menerapkan file di `database/migrations/` secara idempotent dan mencatat versinya
 di tabel `schema_migrations`. Untuk instalasi baru, cukup impor `database/db_erp_sap.sql`;
-file tersebut sudah memuat skema dan data awal terbaru.
+file tersebut sudah memuat skema dan data awal terbaru. Dataset demo tambahan dapat dijalankan
+setelah migrasi dengan `php database/seed_1500_demo.php`.
 
 > Backup database sebelum migrasi: `mysqldump -u root -p db_erp_sap > backup.sql`.
+
+Seed demo menambahkan 1.500 produk, 1.500 mitra (750 supplier dan 750 customer), serta 1.500
+transaksi (500 PO selesai, 500 SO terkirim, dan 500 pembayaran). Transaksi demo memengaruhi stok,
+piutang/utang, dan jurnal; gunakan hanya pada database demo/pengujian. Data dapat dilihat dan
+diimpor ulang dari `database/seed_1500_demo.sql`.
 
 Lampiran disimpan di direktori temporary PHP yang berada di luar document root. Untuk
 penyimpanan permanen, atur `ERP_PRIVATE_UPLOAD_DIR` ke direktori persisten yang dapat ditulis

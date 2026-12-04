@@ -94,7 +94,11 @@ if (query('export') === 'csv') {
     $output = fopen('php://output', 'w');
     fwrite($output, "\xEF\xBB\xBF");
 
-    fputcsv($output, ['LAPORAN LABA RUGI', APP_COMPANY]);
+    $companyName = (string) company_profile()['nama_perusahaan'];
+    if (preg_match('/^[\t\r\n ]*[=+\-@]/', $companyName) === 1) {
+        $companyName = "'" . $companyName;
+    }
+    fputcsv($output, ['LAPORAN LABA RUGI', $companyName]);
     fputcsv($output, ['Periode', $dari . ' s/d ' . $sampai]);
     fputcsv($output, []);
     fputcsv($output, ['Komponen', 'Nilai']);

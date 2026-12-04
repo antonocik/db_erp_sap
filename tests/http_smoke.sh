@@ -32,6 +32,10 @@ if ! grep -q "Ringkasan operasional" "$DASHBOARD_PAGE"; then
     echo "FAIL login did not reach dashboard"
     exit 1
 fi
+if ! grep -q 'id="operationalTrendChart"' "$DASHBOARD_PAGE"; then
+    echo "FAIL dashboard trend chart was not rendered"
+    exit 1
+fi
 
 declare -A PAGE_MARKERS=(
     [index.php]="Ringkasan operasional"
@@ -47,6 +51,7 @@ declare -A PAGE_MARKERS=(
     [laporan_labarugi.php]="Laporan Laba Rugi"
     [audit_log.php]="Audit Log"
     [manajemen_user.php]="Manajemen User"
+    [pengaturan_perusahaan.php]="Simpan profil perusahaan"
     [profil.php]="Profil &amp; Keamanan"
     [aging.php]="Aging Piutang"
     [gudang.php]="Kelola Gudang"

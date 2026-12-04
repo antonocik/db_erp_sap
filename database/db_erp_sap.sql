@@ -13,6 +13,7 @@ USE db_erp_sap;
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS lot_movements;
 DROP TABLE IF EXISTS inventory_lots;
+DROP TABLE IF EXISTS company_settings;
 DROP TABLE IF EXISTS journal_entry_lines;
 DROP TABLE IF EXISTS journal_entries;
 DROP TABLE IF EXISTS accounts;
@@ -374,6 +375,25 @@ CREATE TABLE schema_migrations (
     applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE = InnoDB;
 
+CREATE TABLE company_settings (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    nama_perusahaan VARCHAR(150) NOT NULL,
+    alamat VARCHAR(255) NOT NULL DEFAULT '',
+    telepon VARCHAR(50) NOT NULL DEFAULT '',
+    email VARCHAR(120) NOT NULL DEFAULT '',
+    npwp VARCHAR(40) NOT NULL DEFAULT '',
+    nama_bank VARCHAR(100) NOT NULL DEFAULT '',
+    nomor_rekening VARCHAR(50) NOT NULL DEFAULT '',
+    nama_pemilik_rekening VARCHAR(150) NOT NULL DEFAULT '',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB;
+
+INSERT INTO company_settings
+    (id, nama_perusahaan, alamat, telepon, email, npwp)
+VALUES
+    (1, 'PT Sumber Rejeki Abadi', 'Jl. Raya Industri No. 88, Jakarta Timur 13910',
+     '(021) 555-0188', 'finance@sumberrejeki.co.id', '');
+
 CREATE TABLE document_sequences (
     prefix      VARCHAR(10) NOT NULL,
     periode     CHAR(8) NOT NULL,
@@ -640,6 +660,7 @@ INSERT INTO schema_migrations (version) VALUES
 ('20261203_payment_permission'),
 ('20261203_po_closed_status'),
 ('20261204_multiwarehouse'),
+('20261204_company_profile'),
 ('20261204_department_workflows'),
 ('20261204_user_avatar'),
 ('20261205_advanced_erp'),

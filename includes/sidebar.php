@@ -41,6 +41,7 @@ $menu = [
     ],
     'Administrasi' => [
         ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'roles' => ['Admin']],
+        ['key' => 'company_settings', 'label' => 'Profil Perusahaan', 'icon' => 'bi-building-gear', 'href' => 'pengaturan_perusahaan.php', 'roles' => ['Admin']],
         ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'roles' => ['Admin']],
         ['key' => 'persetujuan', 'label' => 'Persetujuan Dokumen', 'icon' => 'bi-check2-square', 'href' => 'persetujuan.php', 'roles' => ['Admin']],
         ['key' => 'lampiran', 'label' => 'Lampiran Transaksi', 'icon' => 'bi-paperclip', 'href' => 'lampiran.php', 'perm' => 'transaction.attachments'],

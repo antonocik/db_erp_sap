@@ -41,12 +41,30 @@ const STOK_MINIMUM        = 10;
 const APPROVAL_THRESHOLD  = 10000000;
 const LOGIN_MAX_ATTEMPTS  = 5;
 const LOGIN_LOCKOUT_MINUTES = 15;
-const APP_COMPANY         = 'PT Sumber Rejeki Abadi';
-const APP_COMPANY_ADDRESS = 'Jl. Raya Industri No. 88, Jakarta Timur 13910';
-const APP_COMPANY_PHONE   = '(021) 555-0188';
-const APP_COMPANY_EMAIL   = 'finance@sumberrejeki.co.id';
 
 require_once __DIR__ . '/database.php';
+
+function company_profile(): array
+{
+    static $profile = null;
+    if ($profile !== null) {
+        return $profile;
+    }
+
+    global $pdo;
+    $row = $pdo->query(
+        'SELECT nama_perusahaan, alamat, telepon, email, npwp,
+                nama_bank, nomor_rekening, nama_pemilik_rekening
+         FROM company_settings
+         WHERE id = 1'
+    )->fetch();
+
+    if (!is_array($row)) {
+        throw new RuntimeException('Profil perusahaan belum dikonfigurasi.');
+    }
+
+    return $profile = $row;
+}
 
 /* ---------------------------------------------------------------------
 |  Utilitas umum

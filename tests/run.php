@@ -53,7 +53,7 @@ check('core tables exist', function () use ($pdo): void {
         'mutasi_stok', 'jurnal_keuangan', 'login_history', 'audit_log', 'gudang',
         'stok_gudang', 'transfer_stok', 'transfer_stok_detail', 'approval_requests',
         'transaction_attachments', 'accounts', 'journal_entries', 'journal_entry_lines',
-        'inventory_lots', 'lot_movements',
+        'inventory_lots', 'lot_movements', 'company_settings',
     ];
     $stmt = $pdo->query('SHOW TABLES');
     $tables = $stmt->fetchAll(PDO::FETCH_COLUMN);
@@ -95,7 +95,17 @@ check('seed products', function () use ($pdo): void {
 
 check('migration records', function () use ($pdo): void {
     $count = (int) $pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
-    assert_true($count >= 9, 'expected all feature migrations to be recorded');
+    assert_true($count >= 10, 'expected all feature migrations to be recorded');
+    $companyProfileMigration = $pdo->query(
+        "SELECT COUNT(*) FROM schema_migrations WHERE version = '20261204_company_profile'"
+    )->fetchColumn();
+    assert_same(1, (int) $companyProfileMigration, 'company profile migration missing');
+});
+
+check('company profile settings are seeded', function () use ($pdo): void {
+    $profile = company_profile();
+    assert_true($profile['nama_perusahaan'] !== '', 'company name is empty');
+    assert_true(array_key_exists('nama_bank', $profile), 'bank details missing from company profile');
 });
 
 check('warehouse balances reconcile to product stock', function () use ($pdo): void {
