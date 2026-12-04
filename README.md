@@ -40,7 +40,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 | Kartu Stok | Riwayat mutasi masuk/keluar dari pembelian, penjualan, retur, dan opname; filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
 | Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |
 | Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
-| Manajemen User | CRUD user, atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
+| Manajemen User | CRUD user, foto profil JPG/PNG/WebP, atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
 
 ---

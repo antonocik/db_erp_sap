@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/user_avatar.php';
 require_login();
 require_permission('user.manage');
 
@@ -20,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action  = (string) post('action', '');
     $selfId  = (int) auth_user()['id'];
+    $uploadedAvatar = null;
 
     try {
         if ($action === 'save') {
@@ -88,10 +90,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Harus ada minimal satu Admin aktif. Ubah role pengguna lain terlebih dahulu.');
             }
 
+            if (isset($_FILES['avatar']) && (int) $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
+                $uploadedAvatar = save_user_avatar($_FILES['avatar']);
+            }
+
             if ($id > 0) {
                 $sql = 'UPDATE users SET nama = ?, username = ?, role_id = ?, aktif = ?, must_change_password = ?';
                 $params = [$nama, $username, $roleId, $aktif, $mustChangePassword];
 
+                if ($uploadedAvatar !== null) {
+                    $sql .= ', avatar_path = ?';
+                    $params[] = $uploadedAvatar;
+                }
                 if ($password !== '') {
                     $sql .= ', password_hash = ?, password_changed_at = NOW()';
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -101,6 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $params[] = $id;
 
                 $pdo->prepare($sql)->execute($params);
+                $newAvatarPath = $uploadedAvatar;
+                $uploadedAvatar = null;
                 $oldSafe = $existing;
                 unset($oldSafe['password_hash']);
                 audit_log('update', 'system_user', 'users', $id, $oldSafe, [
@@ -110,27 +122,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($id === $selfId) {
                     $_SESSION['user']['must_change_password'] = $mustChangePassword;
+                    if ($newAvatarPath !== null) {
+                        $_SESSION['user']['avatar_path'] = $newAvatarPath;
+                    }
                     if ($password !== '') {
                         session_regenerate_id(true);
                     }
+                }
+                if ($newAvatarPath !== null && !delete_user_avatar($existing['avatar_path'] ?? null)) {
+                    error_log('Unable to remove previous avatar for user ' . $id);
                 }
 
                 set_flash('success', 'Data pengguna "' . $nama . '" berhasil diperbarui.');
             } else {
                 $pdo->prepare(
-                    'INSERT INTO users (nama, username, password_hash, must_change_password, role_id, aktif)
-                     VALUES (?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO users (nama, username, avatar_path, password_hash, must_change_password, role_id, aktif)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)'
                 )->execute([
                     $nama,
                     $username,
+                    $uploadedAvatar,
                     password_hash($password, PASSWORD_DEFAULT),
                     $mustChangePassword,
                     $roleId,
                     $aktif,
                 ]);
-                audit_log('create', 'system_user', 'users', (int) $pdo->lastInsertId(), null, [
+                $newId = (int) $pdo->lastInsertId();
+                $hasAvatar = $uploadedAvatar !== null;
+                $uploadedAvatar = null;
+                audit_log('create', 'system_user', 'users', $newId, null, [
                     'nama' => $nama, 'username' => $username, 'role_id' => $roleId, 'aktif' => $aktif,
                     'must_change_password' => $mustChangePassword,
+                    'has_avatar' => $hasAvatar,
                 ]);
 
                 set_flash('success', 'Pengguna baru "' . $nama . '" berhasil ditambahkan.');
@@ -220,11 +243,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
             audit_log('delete', 'system_user', 'users', $id, $target, null);
+            if (!delete_user_avatar($target['avatar_path'] ?? null)) {
+                error_log('Unable to remove avatar for deleted user ' . $id);
+            }
             set_flash('success', 'Pengguna "' . $target['nama'] . '" berhasil dihapus.');
         } else {
             throw new RuntimeException('Aksi tidak dikenali.');
         }
     } catch (Throwable $e) {
+        if ($uploadedAvatar !== null && !delete_user_avatar($uploadedAvatar)) {
+            error_log('Unable to remove failed avatar upload');
+        }
         set_flash('danger', $e->getMessage());
     }
 
@@ -320,8 +349,13 @@ require __DIR__ . '/includes/header.php';
                     <?php foreach ($users as $u): ?>
                         <tr>
                             <td>
-                                <div class="cell-title"><?= e($u['nama']) ?><?= (int) $u['id'] === (int) auth_user()['id'] ? ' <span class="badge rounded-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">Anda</span>' : '' ?></div>
-                                <div class="cell-sub mono">@<?= e($u['username']) ?></div>
+                                <div class="user-table-identity">
+                                    <?= user_avatar_markup($u, 'avatar user-table-avatar') ?>
+                                    <div>
+                                        <div class="cell-title"><?= e($u['nama']) ?><?= (int) $u['id'] === (int) auth_user()['id'] ? ' <span class="badge rounded-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">Anda</span>' : '' ?></div>
+                                        <div class="cell-sub mono">@<?= e($u['username']) ?></div>
+                                    </div>
+                                </div>
                             </td>
                             <td><?= role_badge($u['role']) ?></td>
                             <td>
@@ -350,7 +384,8 @@ require __DIR__ . '/includes/header.php';
                                             data-username="<?= e($u['username']) ?>"
                                             data-role-id="<?= (int) $u['role_id'] ?>"
                                             data-aktif="<?= (int) $u['aktif'] ?>"
-                                            data-must-change="<?= (int) $u['must_change_password'] ?>">
+                                            data-must-change="<?= (int) $u['must_change_password'] ?>"
+                                            data-avatar="<?= !empty($u['avatar_path']) ? e('avatar.php?id=' . (int) $u['id']) : '' ?>">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
 
@@ -504,7 +539,7 @@ require __DIR__ . '/includes/header.php';
 
 <div class="modal fade" id="modalUser" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
-        <form class="modal-content" method="post" id="formUser" autocomplete="off">
+        <form class="modal-content" method="post" id="formUser" autocomplete="off" enctype="multipart/form-data">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" id="userId" value="">
@@ -540,6 +575,18 @@ require __DIR__ . '/includes/header.php';
                         <input type="password" class="form-control" id="userPassword" name="password"
                                placeholder="Minimal 8 karakter" autocomplete="new-password">
                         <div class="form-text" id="passwordHint">Wajib diisi untuk pengguna baru.</div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="userAvatar">Foto Profil</label>
+                        <div class="user-avatar-editor">
+                            <span class="avatar user-avatar-preview" id="userAvatarFallback" aria-hidden="true">U</span>
+                            <img class="avatar user-avatar-preview d-none" id="userAvatarPreview" alt="">
+                            <div class="flex-grow-1">
+                                <input type="file" class="form-control form-control-sm" id="userAvatar" name="avatar"
+                                       accept="image/jpeg,image/png,image/webp">
+                                <div class="form-text">JPG, PNG, atau WebP. Maksimal 2 MB. Kosongkan jika tidak diubah.</div>
+                            </div>
+                        </div>
                     </div>
                     <div class="col-12">
                         <div class="form-check form-switch">
@@ -580,6 +627,10 @@ $page_scripts = <<<'JS'
     var password = document.getElementById('userPassword');
     var passwordHint = document.getElementById('passwordHint');
     var roleHint = document.getElementById('roleHint');
+    var avatarInput = document.getElementById('userAvatar');
+    var avatarPreview = document.getElementById('userAvatarPreview');
+    var avatarFallback = document.getElementById('userAvatarFallback');
+    var avatarObjectUrl = null;
 
     var roleSelect = document.getElementById('userRole');
 
@@ -590,11 +641,36 @@ $page_scripts = <<<'JS'
 
     roleSelect.addEventListener('change', updateRoleHint);
 
+    function showAvatar(src, objectUrl) {
+        if (avatarObjectUrl) {
+            URL.revokeObjectURL(avatarObjectUrl);
+        }
+        avatarObjectUrl = objectUrl || null;
+        if (src) {
+            avatarPreview.src = src;
+            avatarPreview.classList.remove('d-none');
+            avatarFallback.classList.add('d-none');
+        } else {
+            avatarPreview.removeAttribute('src');
+            avatarPreview.classList.add('d-none');
+            avatarFallback.classList.remove('d-none');
+        }
+    }
+
+    avatarInput.addEventListener('change', function () {
+        var file = avatarInput.files && avatarInput.files[0];
+        if (file) {
+            var previewUrl = URL.createObjectURL(file);
+            showAvatar(previewUrl, previewUrl);
+        }
+    });
+
     modal.addEventListener('show.bs.modal', function (event) {
         var trigger = event.relatedTarget;
         var isEdit = trigger && trigger.getAttribute('data-mode') === 'edit';
 
         form.reset();
+        showAvatar('');
         document.getElementById('userId').value = '';
         document.getElementById('userAktif').checked = true;
         document.getElementById('userMustChange').checked = true;
@@ -611,6 +687,7 @@ $page_scripts = <<<'JS'
             document.getElementById('userRole').value = trigger.getAttribute('data-role-id');
             document.getElementById('userAktif').checked = trigger.getAttribute('data-aktif') === '1';
             document.getElementById('userMustChange').checked = trigger.getAttribute('data-must-change') === '1';
+            showAvatar(trigger.getAttribute('data-avatar') || '');
             title.textContent = 'Edit Pengguna';
             btn.innerHTML = '<i class="bi bi-save me-1"></i> Simpan Perubahan';
         } else {

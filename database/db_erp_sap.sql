@@ -63,6 +63,7 @@ CREATE TABLE users (
     role          VARCHAR(30) NOT NULL DEFAULT 'Unknown',
     nama          VARCHAR(100) NOT NULL,
     username      VARCHAR(50)  NOT NULL,
+    avatar_path   VARCHAR(64) NULL,
     password_hash VARCHAR(255) NOT NULL,
     must_change_password TINYINT(1) NOT NULL DEFAULT 0,
     password_changed_at  DATETIME NULL,

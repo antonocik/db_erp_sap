@@ -6,8 +6,6 @@ $active = $active ?? '';
 $user   = $user ?? auth_user();
 $role   = (string) ($user['role'] ?? '');
 
-$initials = name_initials($user['nama'] ?? '');
-
 $menu = [
     'Utama' => [
         ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'bi-grid-1x2', 'href' => 'index.php'],
@@ -79,7 +77,7 @@ $menu = [
     </nav>
 
     <div class="sidebar-user">
-        <span class="avatar"><?= e($initials ?: 'U') ?></span>
+        <?= user_avatar_markup($user) ?>
         <div class="meta">
             <strong><?= e($user['nama'] ?? 'Pengguna') ?></strong>
             <span><?= e($role) ?></span>

@@ -81,20 +81,34 @@
 
         var sidebar = document.getElementById('sidebar');
         var overlay = document.getElementById('sidebarOverlay');
-        var toggle = document.getElementById('sidebarToggle');
+        var toggles = document.querySelectorAll('[data-sidebar-toggle]');
 
         function closeSidebar() {
             if (sidebar) sidebar.classList.remove('show');
             if (overlay) overlay.classList.remove('show');
+            toggles.forEach(function (toggle) {
+                toggle.setAttribute('aria-expanded', 'false');
+            });
         }
 
-        if (toggle) {
-            toggle.addEventListener('click', function () {
-                if (sidebar) sidebar.classList.toggle('show');
-                if (overlay) overlay.classList.toggle('show');
+        if (sidebar && toggles.length) {
+            toggles.forEach(function (toggle) {
+                toggle.addEventListener('click', function () {
+                    var isOpen = !sidebar.classList.contains('show');
+                    sidebar.classList.toggle('show', isOpen);
+                    if (overlay) overlay.classList.toggle('show', isOpen);
+                    toggles.forEach(function (item) {
+                        item.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                    });
+                });
             });
         }
         if (overlay) overlay.addEventListener('click', closeSidebar);
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && sidebar && sidebar.classList.contains('show')) {
+                closeSidebar();
+            }
+        });
 
         document.querySelectorAll('.alert[data-auto-dismiss]').forEach(function (alert) {
             window.setTimeout(function () {

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/user_avatar.php';
 require_login();
 
 $user = auth_user();
@@ -15,8 +16,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $newPassword     = (string) post('new_password', '');
     $confirmPassword = (string) post('confirm_password', '');
     $redirectUrl     = 'profil.php' . ($force ? '?force=1' : '');
+    $newAvatarPath = null;
 
     try {
+        if ((string) post('action', 'password') === 'save_avatar') {
+            $newAvatarPath = save_user_avatar($_FILES['avatar'] ?? []);
+            $oldAvatarPath = $user['avatar_path'] ?? null;
+            $pdo->prepare('UPDATE users SET avatar_path = ? WHERE id = ?')
+                ->execute([$newAvatarPath, (int) $user['id']]);
+            $_SESSION['user']['avatar_path'] = $newAvatarPath;
+            $newAvatarPath = null;
+
+            audit_log('avatar_change', 'auth', 'users', (int) $user['id'], [
+                'has_avatar' => !empty($oldAvatarPath),
+            ], ['has_avatar' => true]);
+            if (!delete_user_avatar($oldAvatarPath)) {
+                error_log('Unable to remove previous avatar for user ' . (int) $user['id']);
+            }
+
+            set_flash('success', 'Foto profil berhasil diperbarui.');
+            redirect($redirectUrl);
+        }
+
         if ($currentPassword === '' || $newPassword === '' || $confirmPassword === '') {
             throw new RuntimeException('Semua kolom password wajib diisi.');
         }
@@ -55,6 +76,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         set_flash('success', 'Password berhasil diperbarui.');
         redirect('index.php');
     } catch (Throwable $e) {
+        if ($newAvatarPath !== null && !delete_user_avatar($newAvatarPath)) {
+            error_log('Unable to remove failed avatar upload for user ' . (int) $user['id']);
+        }
         set_flash('danger', $e->getMessage());
         redirect($redirectUrl);
     }
@@ -99,12 +123,24 @@ require __DIR__ . '/includes/header.php';
             </div>
             <div class="card-body">
                 <div class="d-flex align-items-center gap-3 mb-4">
-                    <span class="avatar" style="width:56px;height:56px;font-size:18px"><?= e(name_initials((string) $user['nama'])) ?></span>
+                    <?= user_avatar_markup($user, 'avatar profile-avatar') ?>
                     <div>
                         <div class="cell-title fs-6"><?= e($user['nama']) ?></div>
                         <div class="cell-sub mono">@<?= e($user['username']) ?></div>
                     </div>
                 </div>
+                <form method="post" action="profil.php<?= $force ? '?force=1' : '' ?>"
+                      enctype="multipart/form-data" class="avatar-upload-form mb-4">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="save_avatar">
+                    <label class="form-label" for="profileAvatar">Foto Profil</label>
+                    <input type="file" class="form-control form-control-sm" id="profileAvatar" name="avatar"
+                           accept="image/jpeg,image/png,image/webp" required>
+                    <div class="form-text">JPG, PNG, atau WebP. Maksimal 2 MB.</div>
+                    <button type="submit" class="btn btn-light border btn-sm mt-2">
+                        <i class="bi bi-camera me-1"></i> Perbarui Foto
+                    </button>
+                </form>
                 <dl class="row mb-0 small">
                     <dt class="col-5 text-muted fw-normal">Role</dt>
                     <dd class="col-7"><?= role_badge((string) $user['role']) ?></dd>
@@ -126,6 +162,7 @@ require __DIR__ . '/includes/header.php';
             <div class="card-body">
                 <form method="post" action="profil.php<?= $force ? '?force=1' : '' ?>" autocomplete="off">
                     <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="save_password">
                     <input type="hidden" name="force" value="<?= $force ? '1' : '0' ?>">
 
                     <div class="mb-3">

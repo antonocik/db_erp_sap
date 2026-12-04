@@ -65,7 +65,7 @@ if (login_terkunci($pdo, $username, $ip)) {
 }
 
 $stmt = $pdo->prepare(
-    'SELECT id, nama, username, password_hash, role, role_id, aktif, must_change_password
+    'SELECT id, nama, username, avatar_path, password_hash, role, role_id, aktif, must_change_password
      FROM users
      WHERE username = ?
      LIMIT 1'
@@ -121,6 +121,7 @@ $_SESSION['user'] = [
     'id'                   => (int) $user['id'],
     'nama'                 => (string) $user['nama'],
     'username'             => (string) $user['username'],
+    'avatar_path'          => $user['avatar_path'],
     'role'                 => (string) $user['role'],
     'role_id'              => (int) $user['role_id'],
     'must_change_password' => (int) $user['must_change_password'],

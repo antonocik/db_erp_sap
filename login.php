@@ -22,6 +22,7 @@ unset($_SESSION['login_username']);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f0f2ee">
     <title>Masuk &middot; <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,9 +42,9 @@ unset($_SESSION['login_username']);
                     <small><?= APP_SUBTITLE ?></small>
                 </div>
             </div>
-            <div class="auth-eyebrow"><i class="bi bi-shield-check"></i> Platform operasional internal</div>
-            <h2>Kendali penuh atas persediaan, pembelian, dan penjualan.</h2>
-            <p>Pantau pergerakan stok secara real-time, terbitkan invoice, dan ketahui laba usaha dari satu dashboard.</p>
+            <div class="auth-eyebrow"><i class="bi bi-shield-check"></i> Ruang kerja persediaan</div>
+            <h2>Semua pergerakan stok, dalam satu kendali.</h2>
+            <p>Kelola produk, pesanan, dan keuangan dengan alur yang tertata—dari penerimaan barang hingga laporan usaha.</p>
 
             <div class="auth-features">
                 <div class="auth-feature"><i class="bi bi-check-circle"></i><span>Kartu stok otomatis dari setiap transaksi PO &amp; SO.</span></div>
@@ -57,9 +58,9 @@ unset($_SESSION['login_username']);
     <section class="auth-panel">
         <div class="auth-card">
             <div class="brand-mark"><i class="bi bi-boxes"></i></div>
-            <div class="auth-kicker">Akses sistem</div>
-            <h4>Masuk ke akun Anda</h4>
-            <p class="text-muted-2 mb-4" style="font-size:12.5px">Gunakan kredensial yang diberikan administrator.</p>
+            <div class="auth-kicker">Selamat datang kembali</div>
+            <h4>Masuk ke Sistem ERP</h4>
+            <p class="text-muted-2 mb-4" style="font-size:12.5px">Gunakan akun Anda untuk melanjutkan ke ruang kerja.</p>
 
             <?php if ($flash): ?>
                 <div class="alert alert-<?= e($flash['type']) ?> d-flex align-items-start gap-2" role="alert">
@@ -94,12 +95,6 @@ unset($_SESSION['login_username']);
                     <i class="bi bi-box-arrow-in-right me-1"></i> Masuk
                 </button>
             </form>
-
-            <div class="auth-demo mt-4">
-                <div class="fw-semibold text-dark mb-1">Akun demo</div>
-                admin / admin123 &nbsp;&middot;&nbsp; gudang / gudang123<br>
-                purchasing / purchasing123 &nbsp;&middot;&nbsp; sales / sales123
-            </div>
         </div>
     </section>
 </div>

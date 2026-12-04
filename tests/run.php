@@ -53,10 +53,11 @@ check('core tables exist', function () use ($pdo): void {
     assert_same([], $missing, 'missing tables');
 });
 
-check('users password hardening columns', function () use ($pdo): void {
+check('user security and avatar columns', function () use ($pdo): void {
     $columns = $pdo->query('DESCRIBE users')->fetchAll(PDO::FETCH_COLUMN);
     assert_true(in_array('must_change_password', $columns, true), 'must_change_password missing');
     assert_true(in_array('password_changed_at', $columns, true), 'password_changed_at missing');
+    assert_true(in_array('avatar_path', $columns, true), 'avatar_path missing');
 });
 
 check('seed users and admin password', function () use ($pdo): void {

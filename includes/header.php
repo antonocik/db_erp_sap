@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/user_avatar.php';
 require_login();
 
 $page_title    = $page_title ?? 'Dashboard';
@@ -10,7 +11,6 @@ $page_subtitle = $page_subtitle ?? '';
 $active        = $active ?? '';
 $flash         = get_flash();
 $user          = auth_user();
-$initials      = name_initials($user['nama'] ?? '');
 $flashIcon     = [
     'success' => 'bi-check-circle-fill',
     'danger'  => 'bi-exclamation-octagon-fill',
@@ -22,7 +22,7 @@ $flashIcon     = [
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0a1c17">
+    <meta name="theme-color" content="#f0f2ee">
     <title><?= e($page_title) ?> &middot; <?= APP_NAME ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,8 @@ $flashIcon     = [
 
     <div class="app-main">
         <header class="topbar">
-            <button class="btn btn-light btn-sm d-lg-none" id="sidebarToggle" type="button" aria-label="Buka menu">
+            <button class="btn btn-light btn-sm d-lg-none" id="sidebarToggle" data-sidebar-toggle
+                    type="button" aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">
                 <i class="bi bi-list fs-5"></i>
             </button>
 
@@ -59,7 +60,7 @@ $flashIcon     = [
                                 <strong><?= e($user['nama']) ?></strong>
                                 <small><?= e($user['role']) ?></small>
                             </div>
-                            <span class="avatar"><?= e($initials ?: 'U') ?></span>
+                            <?= user_avatar_markup($user) ?>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                             <li class="px-3 py-2">
