@@ -1,8 +1,9 @@
 # Sistem ERP Terpadu — Aplikasi ERP Persediaan
 
-Aplikasi ERP sederhana berbasis **PHP Native + PDO + MySQL/MariaDB + Bootstrap 5** untuk
-mengelola master produk, supplier/customer, pembelian (PO), penjualan (SO), kartu stok,
-jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di dalam
+Aplikasi ERP berbasis **PHP Native + PDO + MySQL/MariaDB + Bootstrap 5** untuk
+mengelola produk, supplier/customer, PO, SO, stok, pembayaran, dan laporan keuangan.
+Dashboard merangkum aktivitas operasional dengan tampilan responsif dan animasi yang
+memperhatikan pengaturan reduced motion. Perubahan stok dan kas dijalankan dalam
 **database transaction** (`beginTransaction` / `commit` / `rollBack`) agar konsisten.
 
 > Nama aplikasi yang tampil di antarmuka adalah **Sistem ERP Terpadu**. Nama folder,
@@ -28,7 +29,7 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 
 | Modul | Fitur |
 | --- | --- |
-| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, halaman **Profil & Keamanan** untuk ganti password mandiri, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
+| Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, foto profil di **Profil & Keamanan**, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
 | Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar |
@@ -40,15 +41,22 @@ jurnal kas, dan laporan laba rugi. Seluruh perubahan stok dan kas dijalankan di 
 | Kartu Stok | Riwayat mutasi masuk/keluar dari pembelian, penjualan, retur, dan opname; filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
 | Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |
 | Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
-| Manajemen User | CRUD user, foto profil JPG/PNG/WebP, atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
+| Manajemen User | CRUD user, unggah foto profil JPG/PNG/WebP (maks. 2 MB), atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
+
+Panduan langkah demi langkah untuk Gudang, Purchasing, Sales, Keuangan, dan Admin tersedia
+di [Panduan Penggunaan per Departemen](docs/panduan-penggunaan-departemen.md). Panduan
+tersebut mengikuti izin role bawaan dan menjelaskan batas modul yang belum tersedia.
 
 ---
 
 ## 2. Tampilan Aplikasi
 
-Antarmuka memakai tema hijau operasional yang konsisten di seluruh modul, dengan tabel
-interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
+Antarmuka memakai tema sage yang terang, panel transparan dengan efek blur, cahaya latar
+ambient yang bergerak perlahan, serta sorotan lembut pada kartu interaktif. Di layar kecil,
+dashboard menggunakan dock navigasi bawah dan kartu ringkasan yang lebih lapang. Animasi
+masuk, hover, dan navigasi menghormati preferensi `prefers-reduced-motion`. Tabel interaktif,
+modal Bootstrap, dan menu sesuai hak akses tetap digunakan.
 
 | Login | Dashboard |
 | --- | --- |
@@ -70,6 +78,10 @@ interaktif, modal Bootstrap, dan layout responsif untuk desktop maupun mobile.
   <img src="docs/screenshots/profil.png" alt="Halaman Profil dan Keamanan untuk mengganti password secara mandiri" width="100%">
 </p>
 <p align="center"><em>Profil &amp; Keamanan: ganti password mandiri dengan kebijakan password yang kuat.</em></p>
+
+Foto profil dapat diunggah atau diganti dari **Profil & Keamanan**. Admin juga dapat
+menambahkan foto saat membuat atau mengedit akun di **Manajemen User**. Foto berformat
+JPG, PNG, atau WebP, maksimal 2 MB; jika belum ada foto, aplikasi menampilkan inisial nama.
 
 
 ## 3. Kebutuhan Sistem
@@ -106,14 +118,16 @@ db_erp_sap/
 ├── database/
 │   ├── db_erp_sap.sql      # skema + data contoh
 │   ├── migrate.php         # runner migrasi idempotent
-│   ├── migrations/         # migrasi tambahan (payment permission, dll.)
+│   ├── migrations/         # migrasi tambahan, termasuk foto profil pengguna
 │   ├── backup.php          # backup mysqldump + checksum + retensi
 │   └── restore.php         # restore dengan konfirmasi --yes
 ├── docs/
 │   ├── ERD.md              # relasi tabel & catatan desain
+│   ├── panduan-penggunaan-departemen.md # prosedur kerja per fungsi
 │   └── screenshots/        # gambar dokumentasi untuk README
 ├── storage/
 │   ├── logs/               # log aplikasi (opsional)
+│   ├── uploads/avatars/    # foto profil (diabaikan Git; tidak boleh publik)
 │   └── backups/            # dump cadangan (diabaikan git)
 ├── assets/
 │   ├── css/style.css
@@ -121,7 +135,9 @@ db_erp_sap/
 ├── includes/
 │   ├── header.php          # layout atas + topbar
 │   ├── sidebar.php         # menu (difilter sesuai role)
+│   ├── user_avatar.php     # validasi, penyimpanan, dan render foto profil
 │   └── footer.php          # penutup layout + library JS
+├── avatar.php              # sajikan foto profil untuk pengguna berwenang
 ├── login.php               # halaman login
 ├── proses_login.php        # verifikasi password + session
 ├── profil.php              # profil & ganti password mandiri
@@ -191,6 +207,8 @@ Relasi utama dan catatan desain tersedia di [`docs/ERD.md`](docs/ERD.md).
 
 7. **Setelah berhasil masuk**, segera:
    - Ganti password akun Anda melalui menu **Profil & Keamanan**.
+   - Atur foto profil dari halaman **Profil & Keamanan**; Admin dapat mengatur foto pengguna
+     lain melalui **Manajemen User**.
    - Ganti password akun demo lain melalui **Manajemen User**; aktifkan opsi
      **Wajib ganti password saat login berikutnya** untuk akun yang dibagikan.
    - Sesuaikan identitas perusahaan pada `config/config.php`
@@ -262,16 +280,18 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 
 ## 7. Migrasi Database untuk Instalasi Lama
 
-Jika database sudah pernah diimpor sebelum modul pembayaran/retur/opname ditambahkan:
+Setelah memperbarui aplikasi yang sudah terpasang, jalankan migrasi untuk menyesuaikan skema
+database, termasuk kolom foto profil serta izin penerimaan dan penutupan sisa PO untuk role
+Purchasing:
 
 ```bash
 cd db_erp_sap
 php database/migrate.php
 ```
 
-Runner akan menerapkan file di `database/migrations/` secara idempotent dan mencatat
-versinya di tabel `schema_migrations`. Untuk instalasi baru, cukup impor
-`database/db_erp_sap.sql`; semua migrasi sudah termasuk di dalamnya.
+Runner menerapkan file di `database/migrations/` secara idempotent dan mencatat versinya
+di tabel `schema_migrations`. Untuk instalasi baru, cukup impor `database/db_erp_sap.sql`;
+file tersebut sudah memuat skema dan data awal terbaru.
 
 > Backup database sebelum migrasi: `mysqldump -u root -p db_erp_sap > backup.sql`.
 
@@ -362,6 +382,11 @@ setiap aksi POST. Admin dapat mengubah daftar izin role lain melalui
 - **Cookie session** memakai `HttpOnly` + `SameSite=Lax` dan otomatis `Secure` bila diakses via HTTPS.
 - **Security headers** (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, CSP, dan HSTS saat HTTPS) dikirim dari `config/config.php`.
+- **Foto profil** dibatasi ke berkas gambar JPG/PNG/WebP tervalidasi (maks. 2 MB,
+  4.000 × 4.000 piksel, dan 16 megapiksel). Foto disimpan di `storage/uploads/avatars/`
+  dengan nama acak dan disajikan melalui endpoint terautentikasi `avatar.php`, bukan sebagai
+  berkas publik langsung. Folder penyimpanan dibuat otomatis saat foto pertama kali diunggah;
+  proses PHP memerlukan izin tulis ke `storage/`.
 - **Password policy** minimal 8 karakter, harus mengandung huruf besar, huruf kecil, dan angka.
   Password baru tidak boleh sama dengan password lama. Akun baru dan reset password oleh Admin
   dapat ditandai wajib ganti saat login berikutnya.
@@ -430,6 +455,7 @@ BASE_URL=http://127.0.0.1:8080 bash tests/http_smoke.sh
 | Halaman “Koneksi database gagal” | MySQL belum berjalan, database belum diimpor, atau kredensial di `config/database.php` salah |
 | `Access denied for user 'root'` | Password MySQL berbeda; sesuaikan `DB_PASS` |
 | `Unknown database 'db_erp_sap'` | Impor ulang `database/db_erp_sap.sql` |
+| Foto profil gagal diunggah | Gunakan JPG/PNG/WebP, pastikan ukuran maksimal 2 MB dan proses PHP dapat menulis ke `storage/`; periksa juga `upload_max_filesize` dan `post_max_size` pada `php.ini` |
 | Tabel tanpa gaya / pencarian tidak jalan | CDN diblokir; pastikan ada internet atau unduh library ke `assets/` |
 | Halaman blank | Aktifkan `display_errors=On` di `php.ini`, cek versi PHP ≥ 8.0 |
 | Port 3306 dipakai aplikasi lain | Ubah `DB_PORT` dan port MySQL di XAMPP/Laragon |

@@ -468,7 +468,7 @@ INSERT INTO schema_migrations (version) VALUES
 INSERT INTO roles (id, kode, nama, deskripsi, permissions) VALUES
 (1, 'admin',      'Admin',            'Akses penuh ke seluruh modul, jurnal, laporan, dan manajemen user.', '["*"]'),
 (2, 'gudang',     'Staff Gudang',     'Menerima barang PO, memproses pengiriman SO, dan melakukan stock opname.', '["inventory.read","inventory.receive","inventory.opname","sales.read","sales.deliver","purchasing.read","retur.read"]'),
-(3, 'purchasing', 'Staff Purchasing', 'Mengelola produk, supplier, membuat PO, dan retur pembelian.', '["master.produk.manage","master.mitra.manage","purchasing.read","purchasing.create","purchasing.return","finance.payment.supplier","inventory.read","retur.read","reports.read"]'),
+(3, 'purchasing', 'Staff Purchasing', 'Mengelola produk, supplier, PO, penerimaan barang, dan retur pembelian.', '["master.produk.manage","master.mitra.manage","purchasing.read","purchasing.create","purchasing.receive","purchasing.close","purchasing.return","finance.payment.supplier","inventory.read","retur.read","reports.read"]'),
 (4, 'sales',      'Staff Sales',      'Mengelola customer, membuat SO, mencatat pembayaran, dan retur penjualan.', '["master.mitra.manage","sales.read","sales.create","sales.deliver","sales.return","finance.payment.customer","inventory.read","retur.read","reports.read"]');
 
 -- Password asli: admin123 / gudang123 / purchasing123 / sales123
