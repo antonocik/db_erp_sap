@@ -162,7 +162,7 @@ require __DIR__ . '/includes/header.php';
             </div>
         </div>
     </div>
-    <div class="col-6 col-xl-3">
+    <div class="col-6 col-xl-3 dashboard-stat-low-stock">
         <div class="stat-card">
             <div class="stat-icon amber"><i class="bi bi-exclamation-triangle"></i></div>
             <div>

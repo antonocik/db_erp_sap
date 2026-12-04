@@ -7,3 +7,6 @@ storage/backups/*.sql
 storage/backups/*.sql.tmp
 storage/backups/*.sha256
 storage/backups/.backup.lock
+storage/uploads/avatars/*
+!storage/uploads/avatars/.htaccess
+!storage/uploads/avatars/.gitkeep
