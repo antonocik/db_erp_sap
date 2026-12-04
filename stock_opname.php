@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/inventory.php';
 require_login();
 
 $canManage = can('inventory.opname') || has_role('Admin');
@@ -46,15 +47,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if ($action === 'create') {
             $tanggal = (string) post('tanggal', date('Y-m-d'));
+            $gudangId = (int) post('gudang_id', 0);
             $catatan = trim((string) post('catatan', ''));
             $parsed = DateTime::createFromFormat('Y-m-d', $tanggal);
             if (!$parsed || $parsed->format('Y-m-d') !== $tanggal) {
                 throw new RuntimeException('Tanggal stock opname tidak valid.');
             }
 
-            $products = $pdo->query(
-                'SELECT id, stok, harga_beli FROM produk WHERE deleted_at IS NULL AND aktif = 1 ORDER BY nama'
-            )->fetchAll();
+            $warehouseStmt = $pdo->prepare('SELECT id FROM gudang WHERE id = ? AND aktif = 1');
+            $warehouseStmt->execute([$gudangId]);
+            if (!$warehouseStmt->fetchColumn()) {
+                throw new RuntimeException('Gudang opname tidak valid atau tidak aktif.');
+            }
+            $productStmt = $pdo->prepare(
+                'SELECT p.id, COALESCE(s.qty, 0) AS stok_gudang, p.harga_beli
+                 FROM produk p LEFT JOIN stok_gudang s ON s.produk_id = p.id AND s.gudang_id = ?
+                 WHERE p.deleted_at IS NULL AND p.aktif = 1 ORDER BY p.nama'
+            );
+            $productStmt->execute([$gudangId]);
+            $products = $productStmt->fetchAll();
             if (!$products) {
                 throw new RuntimeException('Belum ada produk aktif untuk diopname.');
             }
@@ -63,9 +74,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $noOpname = generate_document_no($pdo, 'stock_opname', 'no_opname', 'OPN');
                 $pdo->prepare(
-                    'INSERT INTO stock_opname (no_opname, tanggal, status, catatan, created_by)
-                     VALUES (?, ?, \'Draft\', ?, ?)'
-                )->execute([$noOpname, $tanggal, $catatan !== '' ? $catatan : null, (int) auth_user()['id']]);
+                    'INSERT INTO stock_opname (no_opname, tanggal, gudang_id, status, catatan, created_by)
+                     VALUES (?, ?, ?, \'Draft\', ?, ?)'
+                )->execute([$noOpname, $tanggal, $gudangId, $catatan !== '' ? $catatan : null, (int) auth_user()['id']]);
                 $opnameId = (int) $pdo->lastInsertId();
 
                 $insert = $pdo->prepare(
@@ -74,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES (?, ?, ?, ?, 0, ?)'
                 );
                 foreach ($products as $product) {
-                    $stok = (float) $product['stok'];
+                    $stok = (float) $product['stok_gudang'];
                     $insert->execute([$opnameId, $product['id'], $stok, $stok, $product['harga_beli']]);
                 }
 
@@ -139,38 +150,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     redirect('stock_opname.php');
                 }
 
-                $stmt = $pdo->prepare('SELECT * FROM stock_opname_detail WHERE opname_id = ?');
+                $stmt = $pdo->prepare('SELECT * FROM stock_opname_detail WHERE opname_id = ? ORDER BY produk_id');
                 $stmt->execute([$id]);
                 $details = $stmt->fetchAll();
 
-                $lockProduct = $pdo->prepare('SELECT stok FROM produk WHERE id = ? FOR UPDATE');
-                $updateStock = $pdo->prepare('UPDATE produk SET stok = ? WHERE id = ?');
                 $insertMutasi = $pdo->prepare(
                     "INSERT INTO mutasi_stok
-                        (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
-                     VALUES (NOW(), ?, 'opname', ?, ?, ?, ?, ?, ?)"
+                        (tanggal, produk_id, gudang_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                     VALUES (NOW(), ?, ?, 'opname', ?, ?, ?, ?, ?, ?)"
                 );
+                $updateCount = $pdo->prepare('UPDATE stock_opname_detail SET selisih = ? WHERE id = ?');
+                $lockProduct = $pdo->prepare('SELECT id FROM produk WHERE id = ? FOR UPDATE');
 
                 foreach ($details as $detail) {
-                    $selisih = (float) $detail['selisih'];
+                    $lockProduct->execute([(int) $detail['produk_id']]);
+                    if (!$lockProduct->fetchColumn()) {
+                        throw new RuntimeException('Salah satu produk opname tidak lagi tersedia.');
+                    }
+                    $currentStock = warehouse_stock(
+                        $pdo,
+                        (int) $detail['produk_id'],
+                        (int) $opname['gudang_id'],
+                        true
+                    );
+                    $selisih = round((float) $detail['stok_fisik'] - $currentStock, 2);
+                    $updateCount->execute([$selisih, $detail['id']]);
                     if (abs($selisih) < 0.0001) {
                         continue;
                     }
-                    $lockProduct->execute([$detail['produk_id']]);
-                    $stokLama = (float) $lockProduct->fetchColumn();
-                    $stokBaru = $stokLama + $selisih;
-                    if ($stokBaru < 0) {
-                        throw new RuntimeException('Penyesuaian opname membuat stok negatif. Periksa hasil hitung.');
-                    }
-                    $updateStock->execute([$stokBaru, $detail['produk_id']]);
+                    $stock = change_warehouse_stock(
+                        $pdo,
+                        (int) $detail['produk_id'],
+                        (int) $opname['gudang_id'],
+                        $selisih,
+                        null,
+                        null,
+                        'opname',
+                        $id
+                    );
                     $insertMutasi->execute([
                         $detail['produk_id'],
+                        (int) $opname['gudang_id'],
                         $id,
                         $opname['no_opname'],
                         'Stock opname ' . $opname['no_opname'],
                         $selisih > 0 ? $selisih : 0,
                         $selisih < 0 ? abs($selisih) : 0,
-                        $stokBaru,
+                        $stock['warehouse_after'],
                     ]);
                 }
 
@@ -208,12 +234,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('stock_opname.php');
 }
 
+$warehouses = active_warehouses($pdo);
+$defaultWarehouseId = default_warehouse_id($pdo);
 $daftar = $pdo->query(
     "SELECT o.*, u.nama AS user_nama,
+            g.nama AS gudang_nama,
             COUNT(d.id) AS item_count,
             COALESCE(SUM(ABS(d.selisih)), 0) AS total_selisih,
             COALESCE(SUM(ABS(d.selisih * d.harga_beli)), 0) AS nilai_selisih
      FROM stock_opname o
+     JOIN gudang g ON g.id = o.gudang_id
      LEFT JOIN stock_opname_detail d ON d.opname_id = o.id
      LEFT JOIN users u ON u.id = o.created_by
      GROUP BY o.id
@@ -305,6 +335,7 @@ require __DIR__ . '/includes/header.php';
                             <td>
                                 <div class="cell-title mono"><?= e($row['no_opname']) ?></div>
                                 <div class="cell-sub"><?= e(tanggal_id($row['tanggal'])) ?></div>
+                                <div class="cell-sub">Gudang: <?= e($row['gudang_nama']) ?></div>
                             </td>
                             <td><?= (int) $row['item_count'] ?> produk</td>
                             <td class="text-end"><?= format_qty($row['total_selisih']) ?></td>
@@ -351,6 +382,16 @@ require __DIR__ . '/includes/header.php';
             <div class="modal-body">
                 <div class="alert alert-info py-2 px-3" style="font-size:12.5px">
                     Semua produk aktif akan dimasukkan ke sesi ini dengan stok sistem saat ini.
+                </div>
+                <div class="mb-3">
+                    <label class="form-label required" for="opnameGudang">Gudang</label>
+                    <select class="form-select" id="opnameGudang" name="gudang_id" required>
+                        <?php foreach ($warehouses as $warehouse): ?>
+                            <option value="<?= (int) $warehouse['id'] ?>" <?= selected($warehouse['id'], $defaultWarehouseId) ?>>
+                                <?= e($warehouse['kode']) ?> — <?= e($warehouse['nama']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="mb-3">
                     <label class="form-label required" for="opnameTanggal">Tanggal</label>

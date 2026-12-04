@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/accounting.php';
 require_login();
 
 $tipe = (string) query('tipe', 'piutang');
@@ -135,6 +136,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $nominal,
                 ]);
 
+                if ($postTipe === 'piutang') {
+                    post_double_entry($pdo, $tanggal, 'Penerimaan piutang ' . ($document['invoice_no'] ?? ''), 'payment', $paymentId, [
+                        ['account_code' => '1000', 'debit' => $nominal, 'credit' => 0],
+                        ['account_code' => '1100', 'debit' => 0, 'credit' => $nominal],
+                    ]);
+                } else {
+                    post_double_entry($pdo, $tanggal, 'Pembayaran utang ' . ($document['no_po'] ?? ''), 'payment', $paymentId, [
+                        ['account_code' => '2000', 'debit' => $nominal, 'credit' => 0],
+                        ['account_code' => '1000', 'debit' => 0, 'credit' => $nominal],
+                    ]);
+                }
+
                 audit_log('create', 'finance_payment', 'pembayaran', $paymentId, null, [
                     'tipe' => $postTipe,
                     'document_id' => $documentId,
@@ -166,7 +179,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Pembayaran tidak ditemukan.');
                 }
 
+                $pdo->prepare(
+                    "DELETE e FROM journal_entries e
+                     JOIN jurnal_keuangan j ON e.source_type = 'cash_journal' AND e.source_id = j.id
+                     WHERE j.ref_type = 'pembayaran' AND j.ref_id = ?"
+                )->execute([$id]);
                 $pdo->prepare("DELETE FROM jurnal_keuangan WHERE ref_type = 'pembayaran' AND ref_id = ?")
+                    ->execute([$id]);
+                $pdo->prepare("DELETE FROM journal_entries WHERE source_type = 'payment' AND source_id = ?")
                     ->execute([$id]);
                 $pdo->prepare('DELETE FROM pembayaran WHERE id = ?')->execute([$id]);
 

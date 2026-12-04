@@ -48,6 +48,15 @@ declare -A PAGE_MARKERS=(
     [audit_log.php]="Audit Log"
     [manajemen_user.php]="Manajemen User"
     [profil.php]="Profil &amp; Keamanan"
+    [aging.php]="Aging Piutang"
+    [gudang.php]="Kelola Gudang"
+    [transfer_stok.php]="Transfer Antar Gudang"
+    [saran_pengadaan.php]="Saran Pengadaan"
+    [persetujuan.php]="Persetujuan Dokumen"
+    [lampiran.php]="Lampiran Transaksi"
+    [batch.php]="Batch &amp; Kedaluwarsa"
+    [barcode.php]="Pencarian Barcode"
+    [buku_besar.php]="Buku Besar Double-Entry"
 )
 
 for path in "${!PAGE_MARKERS[@]}"; do

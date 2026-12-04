@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/accounting.php';
+require_once __DIR__ . '/includes/inventory.php';
 require_login();
 
 $canCreate  = can('sales.create');
@@ -59,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $customerId = (int) post('customer_id', 0);
+            $gudangId   = (int) post('gudang_id', 0);
             $tanggal    = (string) post('tanggal', date('Y-m-d'));
             $catatan    = trim((string) post('catatan', ''));
             $items      = post('items', []);
@@ -73,6 +76,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $customer = $stmt->fetch();
             if (!$customer || $customer['tipe'] !== 'customer') {
                 throw new RuntimeException('Customer yang dipilih tidak valid.');
+            }
+            $warehouseStmt = $pdo->prepare('SELECT id FROM gudang WHERE id = ? AND aktif = 1');
+            $warehouseStmt->execute([$gudangId]);
+            if (!$warehouseStmt->fetchColumn()) {
+                throw new RuntimeException('Gudang pengiriman tidak valid atau tidak aktif.');
             }
             $jatuhTempo = date('Y-m-d', strtotime($tanggal . ' +' . max(0, (int) $customer['termin_hari']) . ' days'));
 
@@ -133,11 +141,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 foreach ($clean as $produkId => $row) {
                     $produk = $locked[$produkId];
-                    if ($row['qty'] > (float) $produk['stok']) {
+                    $available = warehouse_stock($pdo, (int) $produkId, $gudangId, true);
+                    if ($row['qty'] > $available) {
                         throw new RuntimeException(sprintf(
                             'Stok %s tidak mencukupi. Tersedia %s, diminta %s.',
                             $produk['nama'],
-                            format_qty($produk['stok']),
+                            format_qty($available),
                             format_qty($row['qty'])
                         ));
                     }
@@ -149,10 +158,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->prepare(
                     "INSERT INTO penjualan
-                        (no_so, tanggal, jatuh_tempo, customer_id, status, total, catatan, created_by)
-                     VALUES (?, ?, ?, ?, 'Draft', 0, ?, ?)"
+                        (no_so, tanggal, jatuh_tempo, customer_id, gudang_id, status, total, catatan, created_by)
+                     VALUES (?, ?, ?, ?, ?, 'Draft', 0, ?, ?)"
                 )->execute([
-                    $noSo, $tanggal, $jatuhTempo, $customerId,
+                    $noSo, $tanggal, $jatuhTempo, $customerId, $gudangId,
                     $catatan !== '' ? $catatan : null, (int) auth_user()['id'],
                 ]);
 
@@ -176,7 +185,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ]);
                 }
 
-                $pdo->prepare('UPDATE penjualan SET total = ? WHERE id = ?')->execute([$total, $soId]);
+                $approvalStatus = $total >= APPROVAL_THRESHOLD ? 'Pending' : 'Not Required';
+                $pdo->prepare('UPDATE penjualan SET total = ?, approval_status = ? WHERE id = ?')
+                    ->execute([$total, $approvalStatus, $soId]);
+                if ($approvalStatus === 'Pending') {
+                    $pdo->prepare(
+                        "INSERT INTO approval_requests (entity_type, entity_id, requested_by, status, catatan)
+                         VALUES ('penjualan', ?, ?, 'Pending', 'Persetujuan otomatis: nilai SO mencapai batas')"
+                    )->execute([$soId, (int) auth_user()['id']]);
+                }
 
                 $limitKredit = (float) $customer['limit_kredit'];
                 if ($limitKredit > 0) {
@@ -227,6 +244,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$so) {
                     throw new RuntimeException('Sales Order tidak ditemukan.');
                 }
+                if ((float) $so['total'] >= APPROVAL_THRESHOLD && $so['approval_status'] !== 'Approved') {
+                    throw new RuntimeException('SO bernilai besar harus disetujui Admin sebelum pengiriman.');
+                }
                 if ($so['status'] !== 'Draft') {
                     throw new RuntimeException('SO ' . $so['no_so'] . ' sudah diproses (status: ' . $so['status'] . ').');
                 }
@@ -252,7 +272,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 ksort($aggregate);
 
-                $lockProduk = $pdo->prepare('SELECT nama, stok, harga_beli FROM produk WHERE id = ? FOR UPDATE');
+                $lockProduk = $pdo->prepare('SELECT nama, harga_beli FROM produk WHERE id = ? FOR UPDATE');
                 $stokBaru = [];
 
                 foreach ($aggregate as $produkId => $qty) {
@@ -262,38 +282,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$produk) {
                         throw new RuntimeException('Produk pada SO tidak ditemukan.');
                     }
-                    if ($qty > (float) $produk['stok']) {
+                    $available = warehouse_stock($pdo, (int) $produkId, (int) $so['gudang_id'], true);
+                    if ($qty > $available) {
                         throw new RuntimeException(sprintf(
                             'Stok %s tidak mencukupi saat proses kirim. Tersedia %s, dibutuhkan %s. Transaksi dibatalkan.',
                             $produk['nama'],
-                            format_qty($produk['stok']),
+                            format_qty($available),
                             format_qty($qty)
                         ));
                     }
 
                     $stokBaru[$produkId] = [
-                        'stok' => (float) $produk['stok'] - $qty,
+                        'stok' => $available - $qty,
                         'hpp'  => (float) $produk['harga_beli'],
                     ];
                 }
 
-                $updateStok   = $pdo->prepare('UPDATE produk SET stok = ? WHERE id = ?');
                 $insertMutasi = $pdo->prepare(
                     "INSERT INTO mutasi_stok
-                        (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
-                     VALUES (NOW(), ?, 'penjualan', ?, ?, ?, 0, ?, ?)"
+                        (tanggal, produk_id, gudang_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                     VALUES (NOW(), ?, ?, 'penjualan', ?, ?, ?, 0, ?, ?)"
                 );
                 $updateHpp = $pdo->prepare('UPDATE penjualan_detail SET hpp = ? WHERE penjualan_id = ? AND produk_id = ?');
 
                 foreach ($aggregate as $produkId => $qty) {
-                    $updateStok->execute([$stokBaru[$produkId]['stok'], $produkId]);
+                    $stock = change_warehouse_stock(
+                        $pdo,
+                        (int) $produkId,
+                        (int) $so['gudang_id'],
+                        -$qty,
+                        null,
+                        null,
+                        'penjualan',
+                        (int) $so['id']
+                    );
                     $insertMutasi->execute([
                         $produkId,
+                        (int) $so['gudang_id'],
                         $id,
                         $so['no_so'],
                         'Pengiriman barang SO ' . $so['no_so'],
                         $qty,
-                        $stokBaru[$produkId]['stok'],
+                        $stock['warehouse_after'],
                     ]);
                     $updateHpp->execute([$stokBaru[$produkId]['hpp'], $id, $produkId]);
                 }
@@ -305,6 +335,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      SET status = 'Delivered', delivered_at = NOW(), invoice_no = ?
                      WHERE id = ?"
                 )->execute([$invoiceNo, $id]);
+
+                $costTotal = 0.0;
+                foreach ($aggregate as $produkId => $qty) {
+                    $costTotal += $qty * $stokBaru[$produkId]['hpp'];
+                }
+                $ledgerLines = [
+                    ['account_code' => '1100', 'debit' => (float) $so['total'], 'credit' => 0],
+                    ['account_code' => '4000', 'debit' => 0, 'credit' => (float) $so['total']],
+                ];
+                if ($costTotal > 0) {
+                    $ledgerLines[] = ['account_code' => '5000', 'debit' => $costTotal, 'credit' => 0];
+                    $ledgerLines[] = ['account_code' => '1200', 'debit' => 0, 'credit' => $costTotal];
+                }
+                post_double_entry($pdo, date('Y-m-d'), 'Pengiriman dan penjualan ' . $invoiceNo, 'penjualan', $id, $ledgerLines);
 
                 audit_log('deliver', 'sales', 'penjualan', $id, ['status' => $so['status']], [
                     'status' => 'Delivered',
@@ -376,7 +420,18 @@ if (query('mode') === 'create') {
     }
 
     $customers = $pdo->query("SELECT id, kode, nama, termin_hari, limit_kredit FROM mitra WHERE tipe = 'customer' AND deleted_at IS NULL ORDER BY nama")->fetchAll();
-    $products  = $pdo->query("SELECT id, kode, nama, satuan, harga_jual, stok FROM produk WHERE deleted_at IS NULL AND aktif = 1 ORDER BY nama")->fetchAll();
+    $warehouses = active_warehouses($pdo);
+    $defaultWarehouseId = default_warehouse_id($pdo);
+    $products  = $pdo->query("SELECT id, kode, barcode, nama, satuan, harga_jual, stok FROM produk WHERE deleted_at IS NULL AND aktif = 1 ORDER BY nama")->fetchAll();
+    $stockStmt = $pdo->query('SELECT gudang_id, produk_id, qty FROM stok_gudang');
+    $stocksByProduct = [];
+    foreach ($stockStmt->fetchAll() as $stockRow) {
+        $stocksByProduct[(int) $stockRow['produk_id']][(int) $stockRow['gudang_id']] = (float) $stockRow['qty'];
+    }
+    foreach ($products as &$product) {
+        $product['stock_by_warehouse'] = $stocksByProduct[(int) $product['id']] ?? [];
+    }
+    unset($product);
     $productsJson = json_encode(
         $products,
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -409,7 +464,7 @@ if (query('mode') === 'create') {
             </div>
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-5">
+                    <div class="col-md-4">
                         <label class="form-label required" for="customerId">Customer</label>
                         <select class="form-select" id="customerId" name="customer_id" required>
                             <option value="">Pilih customer…</option>
@@ -422,11 +477,21 @@ if (query('mode') === 'create') {
                         <?php endif; ?>
                     </div>
                     <div class="col-md-3">
+                        <label class="form-label required" for="gudangSO">Gudang pengiriman</label>
+                        <select class="form-select" id="gudangSO" name="gudang_id" required>
+                            <?php foreach ($warehouses as $warehouse): ?>
+                                <option value="<?= (int) $warehouse['id'] ?>" <?= selected($warehouse['id'], $defaultWarehouseId) ?>>
+                                    <?= e($warehouse['kode']) ?> — <?= e($warehouse['nama']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
                         <label class="form-label required" for="tanggalSO">Tanggal SO</label>
                         <input type="date" class="form-control" id="tanggalSO" name="tanggal"
                                value="<?= date('Y-m-d') ?>" required>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label" for="catatanSO">Catatan</label>
                         <input type="text" class="form-control" id="catatanSO" name="catatan"
                                placeholder="Opsional" maxlength="255">
@@ -439,6 +504,7 @@ if (query('mode') === 'create') {
             <div class="card-header">
                 <h6><i class="bi bi-list-check me-1 text-primary"></i> Item Produk</h6>
                 <span class="sub" id="itemCount">0 item</span>
+                <input type="text" class="form-control form-control-sm me-2" id="scanBarcodeSO" style="max-width:210px" placeholder="Pindai barcode">
                 <button type="button" class="btn btn-soft btn-sm ms-auto" id="btnTambahItem">
                     <i class="bi bi-plus-lg me-1"></i> Tambah Item
                 </button>
@@ -489,6 +555,12 @@ if (query('mode') === 'create') {
     var rowIndex = 0;
     var submitBtn = document.getElementById('btnSimpanSO');
     var stockAlert = document.getElementById('stockAlert');
+    var warehouseSelect = document.getElementById('gudangSO');
+
+    function productStock(product) {
+        var stocks = product.stock_by_warehouse || {};
+        return parseFloat(stocks[String(warehouseSelect.value)]) || 0;
+    }
 
     function findProduct(id) {
         for (var i = 0; i < PRODUCTS.length; i++) {
@@ -532,11 +604,11 @@ if (query('mode') === 'create') {
 
             if (product) {
                 var totalForProduct = totals[String(product.id)] || 0;
-                if (totalForProduct > parseFloat(product.stok)) {
+                if (totalForProduct > productStock(product)) {
                     qtyInput.classList.add('is-invalid');
                     if (errorBox) {
                         errorBox.textContent = 'Total qty ' + window.formatQty(totalForProduct) +
-                            ' melebihi stok ' + window.formatQty(product.stok) + ' ' + product.satuan + '.';
+                            ' melebihi stok gudang ' + window.formatQty(productStock(product)) + ' ' + product.satuan + '.';
                     }
                     errors.push(product.nama);
                 }
@@ -599,7 +671,7 @@ if (query('mode') === 'create') {
 
         if (product) {
             hargaInput.value = parseFloat(product.harga_jual) || 0;
-            info.textContent = 'Stok tersedia: ' + window.formatQty(product.stok) + ' ' + product.satuan;
+            info.textContent = 'Stok tersedia di gudang: ' + window.formatQty(productStock(product)) + ' ' + product.satuan;
         } else {
             hargaInput.value = 0;
             info.textContent = 'Stok tersedia: -';
@@ -611,6 +683,17 @@ if (query('mode') === 'create') {
         if (event.target.classList.contains('qty-input') || event.target.classList.contains('harga-input')) {
             recalc();
         }
+    });
+
+    warehouseSelect.addEventListener('change', function () {
+        rows.querySelectorAll('.produk-select').forEach(function (select) {
+            var product = findProduct(select.value);
+            var info = select.closest('tr').querySelector('.row-info');
+            if (product) {
+                info.textContent = 'Stok tersedia di gudang: ' + window.formatQty(productStock(product)) + ' ' + product.satuan;
+            }
+        });
+        recalc();
     });
 
     rows.addEventListener('click', function (event) {
@@ -630,6 +713,29 @@ if (query('mode') === 'create') {
     });
 
     document.getElementById('btnTambahItem').addEventListener('click', addRow);
+    document.getElementById('scanBarcodeSO').addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        var barcode = this.value.trim();
+        var product = PRODUCTS.find(function (item) { return item.barcode === barcode || item.kode === barcode; });
+        if (!product) {
+            window.alert('Produk dengan barcode tersebut tidak ditemukan.');
+            this.select();
+            return;
+        }
+        var emptyRow = Array.prototype.find.call(rows.querySelectorAll('tr'), function (row) {
+            return !row.querySelector('.produk-select').value;
+        });
+        if (!emptyRow) {
+            addRow();
+            emptyRow = rows.lastElementChild;
+        }
+        var select = emptyRow.querySelector('.produk-select');
+        select.value = String(product.id);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        emptyRow.querySelector('.qty-input').focus();
+        this.value = '';
+    });
 
     document.getElementById('formSO').addEventListener('submit', function (event) {
         var selected = Array.prototype.filter.call(rows.querySelectorAll('.produk-select'), function (select) {
@@ -659,10 +765,12 @@ JS;
 | -------------------------------------------------------------------- */
 $daftarSO = $pdo->query(
     'SELECT p.*, m.nama AS customer_nama, m.kode AS customer_kode, u.nama AS creator_nama,
+            g.nama AS gudang_nama,
             (SELECT COUNT(*) FROM penjualan_detail d WHERE d.penjualan_id = p.id) AS item_count,
             (SELECT COALESCE(SUM(d.qty), 0) FROM penjualan_detail d WHERE d.penjualan_id = p.id) AS total_qty
      FROM penjualan p
      JOIN mitra m ON m.id = p.customer_id
+     JOIN gudang g ON g.id = p.gudang_id
      LEFT JOIN users u ON u.id = p.created_by
      ORDER BY p.tanggal DESC, p.id DESC'
 )->fetchAll();
@@ -763,6 +871,7 @@ require __DIR__ . '/includes/header.php';
                             <td>
                                 <div class="cell-title mono"><?= e($so['no_so']) ?></div>
                                 <div class="cell-sub"><?= e(tanggal_id($so['tanggal'])) ?></div>
+                                <div class="cell-sub">Gudang: <?= e($so['gudang_nama']) ?></div>
                             </td>
                             <td>
                                 <div class="cell-title"><?= e($so['customer_nama']) ?></div>
@@ -778,6 +887,7 @@ require __DIR__ . '/includes/header.php';
                             </td>
                             <td>
                                 <?= status_badge($so['status']) ?>
+                                <?php if ($so['approval_status'] === 'Pending'): ?><div class="cell-sub text-warning">Menunggu persetujuan</div><?php elseif ($so['approval_status'] === 'Rejected'): ?><div class="cell-sub text-danger">Persetujuan ditolak</div><?php endif; ?>
                                 <?php if ($so['invoice_no']): ?>
                                     <div class="cell-sub mono"><?= e($so['invoice_no']) ?></div>
                                 <?php endif; ?>

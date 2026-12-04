@@ -8,7 +8,7 @@ SET @avatar_path_exists = (
 SET @avatar_path_sql = IF(
     @avatar_path_exists = 0,
     'ALTER TABLE users ADD COLUMN avatar_path VARCHAR(64) NULL AFTER username',
-    'SELECT 1'
+    'DO 0'
 );
 PREPARE avatar_path_statement FROM @avatar_path_sql;
 EXECUTE avatar_path_statement;

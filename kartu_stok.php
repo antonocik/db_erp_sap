@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/inventory.php';
 require_login();
 require_permission('inventory.read');
 
@@ -14,6 +15,7 @@ function valid_date(string $value): bool
 }
 
 $produkId = (int) query('produk_id', 0);
+$gudangId = (int) query('gudang_id', 0);
 $dari     = (string) query('dari', date('Y-m-d', strtotime('-90 days')));
 $sampai   = (string) query('sampai', date('Y-m-d'));
 $tipe     = (string) query('tipe', '');
@@ -32,6 +34,18 @@ if ($dari > $sampai) {
 }
 
 $produkList = $pdo->query('SELECT * FROM produk WHERE deleted_at IS NULL ORDER BY nama ASC')->fetchAll();
+$warehouses = active_warehouses($pdo);
+if ($gudangId > 0 && !array_filter($warehouses, static fn(array $warehouse): bool => (int) $warehouse['id'] === $gudangId)) {
+    $gudangId = 0;
+}
+$stockSummary = [];
+if ($gudangId > 0) {
+    $stockStmt = $pdo->prepare('SELECT produk_id, qty FROM stok_gudang WHERE gudang_id = ?');
+    $stockStmt->execute([$gudangId]);
+    foreach ($stockStmt->fetchAll() as $stockRow) {
+        $stockSummary[(int) $stockRow['produk_id']] = (float) $stockRow['qty'];
+    }
+}
 $produkTerpilih = null;
 foreach ($produkList as $p) {
     if ((int) $p['id'] === $produkId) {
@@ -47,15 +61,20 @@ if ($produkTerpilih) {
     $where[]  = 'm.produk_id = ?';
     $params[] = $produkId;
 }
+if ($gudangId > 0) {
+    $where[] = 'm.gudang_id = ?';
+    $params[] = $gudangId;
+}
 if ($tipe === 'masuk') {
     $where[] = 'm.qty_masuk > 0';
 } elseif ($tipe === 'keluar') {
     $where[] = 'm.qty_keluar > 0';
 }
 
-$sql = 'SELECT m.*, p.kode, p.nama, p.satuan
+$sql = 'SELECT m.*, p.kode, p.nama, p.satuan, g.nama AS gudang_nama
         FROM mutasi_stok m
         JOIN produk p ON p.id = m.produk_id
+        JOIN gudang g ON g.id = m.gudang_id
         WHERE ' . implode(' AND ', $where) . '
         ORDER BY m.tanggal ASC, m.id ASC';
 
@@ -127,6 +146,17 @@ require __DIR__ . '/includes/header.php';
                     <option value="keluar" <?= selected($tipe, 'keluar') ?>>Barang Keluar</option>
                 </select>
             </div>
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label" for="filterGudang">Gudang</label>
+                <select class="form-select" id="filterGudang" name="gudang_id">
+                    <option value="0">Semua gudang</option>
+                    <?php foreach ($warehouses as $warehouse): ?>
+                        <option value="<?= (int) $warehouse['id'] ?>" <?= selected($gudangId, $warehouse['id']) ?>>
+                            <?= e($warehouse['nama']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
             <div class="col-lg-2 col-md-6 d-flex gap-2">
                 <button type="submit" class="btn btn-primary w-100">
                     <i class="bi bi-funnel me-1"></i> Filter
@@ -165,19 +195,25 @@ require __DIR__ . '/includes/header.php';
                 <div class="stat-label"><?= $produkTerpilih ? 'Stok Saat Ini' : 'Nilai Persediaan' ?></div>
                 <div class="stat-value">
                     <?php if ($produkTerpilih): ?>
-                        <?= format_qty($produkTerpilih['stok']) ?> <span class="fs-6 text-muted"><?= e($produkTerpilih['satuan']) ?></span>
+                        <?= format_qty($gudangId > 0 ? ($stockSummary[$produkId] ?? 0) : $produkTerpilih['stok']) ?>
+                        <span class="fs-6 text-muted"><?= e($produkTerpilih['satuan']) ?></span>
                     <?php else: ?>
                         <?php
                         $nilaiTotal = 0.0;
                         foreach ($produkList as $p) {
-                            $nilaiTotal += (float) $p['stok'] * (float) $p['harga_beli'];
+                            $stokProduk = $gudangId > 0
+                                ? ($stockSummary[(int) $p['id']] ?? 0)
+                                : (float) $p['stok'];
+                            $nilaiTotal += $stokProduk * (float) $p['harga_beli'];
                         }
                         echo rupiah($nilaiTotal);
                         ?>
                     <?php endif; ?>
                 </div>
                 <div class="stat-hint">
-                    <?= $produkTerpilih ? e($produkTerpilih['kode']) . ' — ' . e($produkTerpilih['nama']) : 'Seluruh produk' ?>
+                    <?= $produkTerpilih
+                        ? e($produkTerpilih['kode']) . ' — ' . e($produkTerpilih['nama'])
+                        : ($gudangId > 0 ? 'Gudang terpilih' : 'Seluruh produk') ?>
                 </div>
             </div>
         </div>
@@ -198,6 +234,7 @@ require __DIR__ . '/includes/header.php';
                 <thead>
                     <tr>
                         <th>Tanggal</th>
+                        <th>Gudang</th>
                         <?php if (!$produkTerpilih): ?><th>Produk</th><?php endif; ?>
                         <th>Referensi</th>
                         <th>Keterangan</th>
@@ -216,6 +253,7 @@ require __DIR__ . '/includes/header.php';
                                 <div class="fw-semibold" style="font-size:12.5px"><?= e(tanggal_id(substr((string) $m['tanggal'], 0, 10))) ?></div>
                                 <div class="cell-sub"><?= e(substr((string) $m['tanggal'], 11, 5)) ?></div>
                             </td>
+                            <td><?= e($m['gudang_nama']) ?></td>
                             <?php if (!$produkTerpilih): ?>
                                 <td>
                                     <div class="cell-title"><?= e($m['nama']) ?></div>
@@ -244,7 +282,7 @@ require __DIR__ . '/includes/header.php';
                 </tbody>
                 <tfoot>
                     <tr class="fw-semibold">
-                        <td colspan="<?= $produkTerpilih ? 3 : 4 ?>" class="text-end">Total mutasi periode ini</td>
+                        <td colspan="<?= $produkTerpilih ? 4 : 5 ?>" class="text-end">Total mutasi periode ini</td>
                         <td class="text-end money text-success">+<?= format_qty($totalMasuk) ?></td>
                         <td class="text-end money text-danger">-<?= format_qty($totalKeluar) ?></td>
                         <td></td>
@@ -268,12 +306,13 @@ require __DIR__ . '/includes/header.php';
                         <th>Produk</th>
                         <th>Satuan</th>
                         <th class="text-end">Harga Beli</th>
-                        <th class="text-end">Stok</th>
+                        <th class="text-end"><?= $gudangId > 0 ? 'Stok Gudang' : 'Stok Total' ?></th>
                         <th class="text-end">Nilai Persediaan</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($produkList as $p): ?>
+                    <?php $stokProduk = $gudangId > 0 ? ($stockSummary[(int) $p['id']] ?? 0) : (float) $p['stok']; ?>
                         <tr>
                             <td>
                                 <div class="cell-title"><?= e($p['nama']) ?></div>
@@ -281,8 +320,8 @@ require __DIR__ . '/includes/header.php';
                             </td>
                             <td><span class="badge rounded-pill bg-light text-dark border"><?= e($p['satuan']) ?></span></td>
                             <td class="text-end money"><?= rupiah($p['harga_beli']) ?></td>
-                            <td class="text-end money fw-semibold"><?= format_qty($p['stok']) ?></td>
-                            <td class="text-end money"><?= rupiah((float) $p['stok'] * (float) $p['harga_beli']) ?></td>
+                            <td class="text-end money fw-semibold"><?= format_qty($stokProduk) ?></td>
+                            <td class="text-end money"><?= rupiah($stokProduk * (float) $p['harga_beli']) ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/accounting.php';
 require_login();
 require_permission('finance.read');
 
@@ -57,10 +58,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Nominal harus lebih besar dari 0.');
             }
 
-            $pdo->prepare(
-                "INSERT INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
-                 VALUES (?, 'manual', NULL, 'MANUAL', ?, ?, ?)"
-            )->execute([$tanggal, $keterangan, $jenisInput, $nominal]);
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare(
+                    "INSERT INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal)
+                     VALUES (?, 'manual', NULL, 'MANUAL', ?, ?, ?)"
+                )->execute([$tanggal, $keterangan, $jenisInput, $nominal]);
+                $journalId = (int) $pdo->lastInsertId();
+                if ($jenisInput === 'masuk') {
+                    $lines = [
+                        ['account_code' => '1000', 'debit' => $nominal, 'credit' => 0],
+                        ['account_code' => '4000', 'debit' => 0, 'credit' => $nominal],
+                    ];
+                } else {
+                    $lines = [
+                        ['account_code' => '5100', 'debit' => $nominal, 'credit' => 0],
+                        ['account_code' => '1000', 'debit' => 0, 'credit' => $nominal],
+                    ];
+                }
+                post_double_entry($pdo, $tanggal, $keterangan, 'cash_journal', $journalId, $lines);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
 
             set_flash('success', 'Entri ' . $jenisInput . ' manual berhasil ditambahkan.');
         } elseif ($action === 'delete_manual') {
@@ -77,7 +100,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Entri otomatis dari transaksi tidak dapat dihapus dari jurnal.');
             }
 
-            $pdo->prepare('DELETE FROM jurnal_keuangan WHERE id = ?')->execute([$id]);
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare("DELETE FROM journal_entries WHERE source_type = 'cash_journal' AND source_id = ?")->execute([$id]);
+                $pdo->prepare('DELETE FROM jurnal_keuangan WHERE id = ?')->execute([$id]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
             set_flash('success', 'Entri jurnal manual berhasil dihapus.');
         } elseif ($action === 'sync') {
             $pdo->beginTransaction();
@@ -96,6 +129,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            LEFT JOIN jurnal_keuangan j ON j.ref_type = 'pembayaran' AND j.ref_id = b.id
                            WHERE j.id IS NULL";
                 $inserted = $pdo->exec($sqlPay);
+                $unposted = $pdo->query(
+                    "SELECT j.id, j.tanggal, j.keterangan, j.jenis, j.nominal, j.ref_id, b.tipe
+                     FROM jurnal_keuangan j
+                     LEFT JOIN pembayaran b ON j.ref_type = 'pembayaran' AND b.id = j.ref_id
+                     WHERE j.ref_type = 'pembayaran'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM journal_entries e
+                           WHERE (e.source_type = 'payment' AND e.source_id = j.ref_id)
+                              OR (e.source_type = 'cash_journal' AND e.source_id = j.id)
+                       )"
+                )->fetchAll();
+                foreach ($unposted as $row) {
+                    if ($row['tipe'] === 'piutang') {
+                        $lines = [
+                            ['account_code' => '1000', 'debit' => (float) $row['nominal'], 'credit' => 0],
+                            ['account_code' => '1100', 'debit' => 0, 'credit' => (float) $row['nominal']],
+                        ];
+                    } elseif ($row['tipe'] === 'utang') {
+                        $lines = [
+                            ['account_code' => '2000', 'debit' => (float) $row['nominal'], 'credit' => 0],
+                            ['account_code' => '1000', 'debit' => 0, 'credit' => (float) $row['nominal']],
+                        ];
+                    } elseif ($row['jenis'] === 'masuk') {
+                        $lines = [
+                            ['account_code' => '1000', 'debit' => (float) $row['nominal'], 'credit' => 0],
+                            ['account_code' => '4000', 'debit' => 0, 'credit' => (float) $row['nominal']],
+                        ];
+                    } else {
+                        $lines = [
+                            ['account_code' => '5100', 'debit' => (float) $row['nominal'], 'credit' => 0],
+                            ['account_code' => '1000', 'debit' => 0, 'credit' => (float) $row['nominal']],
+                        ];
+                    }
+                    post_double_entry($pdo, $row['tanggal'], $row['keterangan'], 'cash_journal', (int) $row['id'], $lines);
+                }
 
                 $pdo->commit();
                 set_flash('success', 'Sinkronisasi selesai. ' . (int) $inserted . ' entri pembayaran baru ditambahkan.');

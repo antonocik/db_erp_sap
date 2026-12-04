@@ -38,6 +38,7 @@ const APP_VERSION         = '1.0.0';
 const APP_DEBUG           = false; // set true hanya saat development
 const SESSION_IDLE_TIMEOUT = 1800; // detik (30 menit)
 const STOK_MINIMUM        = 10;
+const APPROVAL_THRESHOLD  = 10000000;
 const LOGIN_MAX_ATTEMPTS  = 5;
 const LOGIN_LOCKOUT_MINUTES = 15;
 const APP_COMPANY         = 'PT Sumber Rejeki Abadi';
@@ -189,6 +190,9 @@ function status_badge(string $status): string
         'Delivered'          => 'success',
         'Cancelled'          => 'danger',
         'Closed'             => 'dark',
+        'Pending'            => 'warning',
+        'Approved'           => 'success',
+        'Rejected'           => 'danger',
     ];
     $color = $map[$status] ?? 'secondary';
 
@@ -482,11 +486,21 @@ function permission_catalog(): array
             'inventory.read'    => 'Lihat kartu stok',
             'inventory.receive' => 'Akses penerimaan barang',
             'inventory.opname'  => 'Stock opname',
+            'inventory.transfer' => 'Transfer stok antar gudang',
+            'inventory.warehouse.manage' => 'Kelola gudang dan lokasi',
         ],
         'Keuangan' => [
             'finance.payment.customer' => 'Pembayaran piutang customer',
             'finance.payment.supplier' => 'Pembayaran utang supplier',
+            'finance.aging.read'       => 'Lihat aging piutang dan utang',
             'finance.read'             => 'Jurnal & laporan keuangan',
+            'finance.accounting.manage' => 'Kelola buku besar double-entry',
+        ],
+        'Lampiran' => [
+            'transaction.attachments' => 'Kelola lampiran transaksi',
+        ],
+        'Inventory Lanjutan' => [
+            'inventory.lot.manage' => 'Kelola batch dan kedaluwarsa',
         ],
         'Sistem' => [
             'retur.read'   => 'Lihat semua retur',
@@ -575,6 +589,7 @@ function generate_document_no(PDO $pdo, string $table, string $column, string $p
         'retur_penjualan'   => ['no_retur'],
         'retur_pembelian'   => ['no_retur'],
         'stock_opname'      => ['no_opname'],
+        'transfer_stok'     => ['no_transfer'],
     ];
 
     if (!isset($allowed[$table]) || !in_array($column, $allowed[$table], true)) {

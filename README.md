@@ -32,14 +32,20 @@ memperhatikan pengaturan reduced motion. Perubahan stok dan kas dijalankan dalam
 | Login & hak akses | Login terpisah (`login.php` + `proses_login.php`), `password_verify`, CSRF, throttle percobaan berbasis `login_history`, idle timeout 30 menit, security headers/CSP, password policy 8+ karakter, foto profil di **Profil & Keamanan**, serta opsi **wajib ganti password** saat login berikutnya; tabel `roles` + permissions granular, 4 role: Admin, Staff Gudang, Staff Purchasing, Staff Sales |
 | Master Produk | CRUD produk (SKU, barcode, kategori, satuan PCS/KG/BOX, harga beli, harga jual, stok, stok minimum/maksimum, rak), soft delete, tabel interaktif, penyesuaian stok otomatis masuk kartu stok |
 | Supplier & Customer | CRUD mitra dalam satu halaman dengan tab, kode otomatis (SUP-xxx / CUS-xxx), NPWP, termin hari, dan limit kredit customer |
-| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), tutup sisa PO, tombol **Terima Barang** + tambah stok + mutasi + jurnal kas keluar |
-| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok + mutasi + jurnal kas masuk + invoice |
+| Pembelian (PO) | Buat PO multi-item dinamis, status Draft → **Partially Received** → Completed, penerimaan bertahap dengan **Goods Receipt** (`penerimaan_barang`), input batch/expiry, tutup sisa PO; saat penerimaan, stok dan jurnal double-entry diperbarui |
+| Penjualan (SO) | Buat SO multi-item, validasi stok di browser **dan** server, pemindaian barcode, cek limit kredit customer, tombol **Proses & Kirim** mengurangi stok dengan FEFO, membuat mutasi + jurnal double-entry + invoice |
 | Invoice | Halaman cetak `cetak_invoice.php` siap print / simpan PDF, termasuk status bayar, jatuh tempo, sisa tagihan, dan terbilang |
 | Pembayaran | Catat pembayaran piutang customer / utang supplier secara penuh atau bertahap; status bayar dan total dibayar diperbarui otomatis + jurnal kas |
-| Retur | Retur penjualan dan retur pembelian dengan sumber SO/PO, penyesuaian stok otomatis, dan jurnal kas |
-| Stock Opname | Sesi hitung fisik per produk, simpan hasil, dan selesaikan untuk menyesuaikan stok + mutasi `opname` |
-| Kartu Stok | Riwayat mutasi masuk/keluar dari pembelian, penjualan, retur, dan opname; filter produk + rentang tanggal + jenis mutasi, saldo berjalan |
+| Retur | Retur penjualan dan retur pembelian dengan sumber SO/PO, penyesuaian stok otomatis, jurnal kas, dan jurnal double-entry |
+| Multi-Gudang | Saldo per gudang, pilihan lokasi PO/SO/opname, transfer antar gudang dengan mutasi dua arah, saldo agregat tetap direkonsiliasi |
+| Batch & barcode | Input scanner barcode pada PO/SO, lookup barcode, peta batch/expiry, pelacakan mutasi batch, FEFO saat pengeluaran dan blokir batch kedaluwarsa |
+| Stock Opname | Sesi hitung fisik per gudang, simpan hasil, dan sesuaikan saldo fisik terkini + mutasi `opname` |
+| Saran Pengadaan | Hitung kebutuhan restock dari stok minimum/maksimum dan PO terbuka, lalu buat PO Draft untuk ditinjau |
+| Aging Piutang & Utang | Kelompokkan saldo terbuka berdasarkan jatuh tempo; Sales melihat piutang dan Purchasing melihat utang sesuai hak akses |
+| Persetujuan | PO/SO bernilai minimal Rp 10.000.000 menunggu persetujuan Admin terpisah sebelum penerimaan/pengiriman |
+| Lampiran Transaksi | Dokumen pendukung PDF/JPG/PNG maksimal 8 MB disimpan di luar web root dan disajikan setelah pemeriksaan hak akses |
 | Jurnal Keuangan | Buku kas dari pembayaran piutang/utang, retur, dan entri manual; filter tanggal, export CSV, print PDF, sinkronisasi pembayaran |
+| Buku Besar | Chart of accounts, jurnal debit/kredit seimbang, laporan saldo akun; posting akrual otomatis saat penerimaan PO, pengiriman SO, pembayaran, dan retur |
 | Laba Rugi | Omzet, HPP, laba kotor, beban operasional, laba bersih, margin, arus kas; filter tanggal, export CSV, print PDF |
 | Manajemen User | CRUD user, unggah foto profil JPG/PNG/WebP (maks. 2 MB), atur role, editor hak akses granular per role, aktif/nonaktif, proteksi Admin terakhir |
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
@@ -105,7 +111,8 @@ php -m | findstr pdo_mysql  # Windows CMD
 ```
 
 Jika `pdo_mysql` belum muncul di XAMPP, buka `php.ini`, hapus tanda `;` pada
-`extension=pdo_mysql`, lalu restart Apache.
+`extension=pdo_mysql`, lalu restart Apache. Ekstensi `fileinfo` juga diperlukan untuk
+memvalidasi tipe konten lampiran.
 
 ---
 
@@ -119,7 +126,7 @@ db_erp_sap/
 ├── database/
 │   ├── db_erp_sap.sql      # skema + data contoh
 │   ├── migrate.php         # runner migrasi idempotent
-│   ├── migrations/         # migrasi tambahan, termasuk foto profil pengguna
+│   ├── migrations/         # migrasi kontrol operasional, multi-gudang, batch, dan akuntansi
 │   ├── backup.php          # backup mysqldump + checksum + retensi
 │   └── restore.php         # restore dengan konfirmasi --yes
 ├── docs/
@@ -149,12 +156,21 @@ db_erp_sap/
 ├── mitra.php
 ├── pembelian.php
 ├── penjualan.php
+├── gudang.php              # master lokasi gudang
+├── transfer_stok.php       # transfer stok antar gudang
 ├── pembayaran.php          # piutang customer / utang supplier
+├── aging.php               # laporan umur piutang & utang
+├── saran_pengadaan.php     # rekomendasi restock dan pembuatan PO draft
+├── persetujuan.php         # antrian persetujuan Admin
+├── lampiran.php            # unggah privat dan unduh dokumen transaksi
+├── batch.php               # batch/expiry, rekonsiliasi, dan FEFO
+├── barcode.php             # pencarian barcode untuk scanner
 ├── retur.php               # retur penjualan & pembelian
 ├── stock_opname.php        # hitung fisik & penyesuaian stok
 ├── cetak_invoice.php
 ├── kartu_stok.php
 ├── jurnal_keuangan.php
+├── buku_besar.php          # chart of accounts dan jurnal double-entry
 ├── laporan_labarugi.php
 ├── manajemen_user.php
 ├── audit_log.php
@@ -169,9 +185,10 @@ db_erp_sap/
 | Modul | Tabel |
 | --- | --- |
 | Master data | `roles`, `users`, `mitra` (supplier/customer), `produk` |
-| Purchasing | `pembelian`, `pembelian_detail`, `penerimaan_barang`, `penerimaan_barang_detail` |
-| Inventory | `mutasi_stok`, `stock_opname`, `stock_opname_detail` + kolom `produk.stok` untuk saldo terkini |
-| Sales & finance | `penjualan`, `penjualan_detail`, `pembayaran`, `jurnal_keuangan` |
+| Purchasing | `pembelian`, `pembelian_detail`, `penerimaan_barang`, `penerimaan_barang_detail`, `approval_requests` |
+| Inventory | `gudang`, `stok_gudang`, `transfer_stok`, `transfer_stok_detail`, `inventory_lots`, `lot_movements`, `mutasi_stok`, `stock_opname`, `stock_opname_detail`; `produk.stok` remains the aggregate balance |
+| Sales & finance | `penjualan`, `penjualan_detail`, `pembayaran`, `jurnal_keuangan`, `accounts`, `journal_entries`, `journal_entry_lines` |
+| Dokumen | `transaction_attachments` (metadata; files are stored outside the web root) |
 | Retur | `retur_penjualan`, `retur_penjualan_detail`, `retur_pembelian`, `retur_pembelian_detail` |
 | Kontrol & audit | `document_sequences`, `schema_migrations`, `audit_log`, `login_history` |
 
@@ -283,8 +300,8 @@ oleh proses PHP/Apache. Detail error database akan dicatat di
 ## 7. Migrasi Database untuk Instalasi Lama
 
 Setelah memperbarui aplikasi yang sudah terpasang, jalankan migrasi untuk menyesuaikan skema
-database, termasuk kolom foto profil serta izin penerimaan dan penutupan sisa PO untuk role
-Purchasing:
+database, termasuk multi-gudang, batch, lampiran, persetujuan, dan buku besar. Migrasi bersifat
+aditif dan tidak mengimpor ulang atau menghapus data:
 
 ```bash
 cd db_erp_sap
@@ -296,6 +313,10 @@ di tabel `schema_migrations`. Untuk instalasi baru, cukup impor `database/db_erp
 file tersebut sudah memuat skema dan data awal terbaru.
 
 > Backup database sebelum migrasi: `mysqldump -u root -p db_erp_sap > backup.sql`.
+
+Lampiran disimpan di direktori temporary PHP yang berada di luar document root. Untuk
+penyimpanan permanen, atur `ERP_PRIVATE_UPLOAD_DIR` ke direktori persisten yang dapat ditulis
+oleh proses PHP dan tidak dapat diakses langsung melalui web server.
 
 ---
 

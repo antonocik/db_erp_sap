@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config/config.php';
+require_once dirname(__DIR__) . '/includes/accounting.php';
+require_once dirname(__DIR__) . '/includes/inventory.php';
 
 $passed = 0;
 $failed = 0;
@@ -46,7 +48,13 @@ check('database connection', function () use ($pdo): void {
 });
 
 check('core tables exist', function () use ($pdo): void {
-    $required = ['users', 'roles', 'produk', 'mitra', 'pembelian', 'penjualan', 'pembayaran', 'mutasi_stok', 'jurnal_keuangan', 'login_history', 'audit_log'];
+    $required = [
+        'users', 'roles', 'produk', 'mitra', 'pembelian', 'penjualan', 'pembayaran',
+        'mutasi_stok', 'jurnal_keuangan', 'login_history', 'audit_log', 'gudang',
+        'stok_gudang', 'transfer_stok', 'transfer_stok_detail', 'approval_requests',
+        'transaction_attachments', 'accounts', 'journal_entries', 'journal_entry_lines',
+        'inventory_lots', 'lot_movements',
+    ];
     $stmt = $pdo->query('SHOW TABLES');
     $tables = $stmt->fetchAll(PDO::FETCH_COLUMN);
     $missing = array_values(array_diff($required, $tables));
@@ -69,6 +77,8 @@ check('department role permissions', function () use ($pdo): void {
     assert_true(is_array($warehouse) && in_array('inventory.receive', $warehouse, true), 'warehouse receiving permission missing');
     assert_true(is_array($purchasing) && in_array('purchasing.receive', $purchasing, true), 'purchasing receiving permission missing');
     assert_true(is_array($purchasing) && in_array('purchasing.close', $purchasing, true), 'purchasing close permission missing');
+    assert_true(is_array($warehouse) && in_array('inventory.lot.manage', $warehouse, true), 'lot management permission missing');
+    assert_true(is_array($purchasing) && in_array('finance.aging.read', $purchasing, true), 'aging permission missing');
 });
 
 check('seed users and admin password', function () use ($pdo): void {
@@ -85,25 +95,124 @@ check('seed products', function () use ($pdo): void {
 
 check('migration records', function () use ($pdo): void {
     $count = (int) $pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
-    assert_true($count >= 5, 'expected at least 5 migrations');
+    assert_true($count >= 9, 'expected all feature migrations to be recorded');
 });
 
-check('latest stock mutation matches product balance', function () use ($pdo): void {
+check('warehouse balances reconcile to product stock', function () use ($pdo): void {
     $rows = $pdo->query(
-        "SELECT p.kode, p.stok, m.stok_akhir
-         FROM produk p
-         JOIN mutasi_stok m ON m.id = (
-             SELECT m2.id FROM mutasi_stok m2
-             WHERE m2.produk_id = p.id
-             ORDER BY m2.id DESC LIMIT 1
-         )"
+        'SELECT p.kode, p.stok, COALESCE(SUM(s.qty), 0) AS warehouse_total
+         FROM produk p LEFT JOIN stok_gudang s ON s.produk_id = p.id
+         GROUP BY p.id, p.kode, p.stok'
     )->fetchAll();
-    assert_true(count($rows) > 0, 'no stock mutations found');
+    assert_true(count($rows) > 0, 'no products found');
     foreach ($rows as $row) {
         assert_true(
-            abs((float) $row['stok'] - (float) $row['stok_akhir']) < 0.0001,
-            'stock mismatch for ' . $row['kode']
+            abs((float) $row['stok'] - (float) $row['warehouse_total']) < 0.0001,
+            'warehouse aggregate mismatch for ' . $row['kode']
         );
+    }
+});
+
+check('latest stock movement matches its warehouse balance', function () use ($pdo): void {
+    $rows = $pdo->query(
+        'SELECT p.kode, m.stok_akhir, s.qty
+         FROM mutasi_stok m
+         JOIN (
+             SELECT produk_id, gudang_id, MAX(id) AS latest_id
+             FROM mutasi_stok GROUP BY produk_id, gudang_id
+         ) latest ON latest.latest_id = m.id
+         JOIN produk p ON p.id = m.produk_id
+         JOIN stok_gudang s ON s.produk_id = m.produk_id AND s.gudang_id = m.gudang_id'
+    )->fetchAll();
+    foreach ($rows as $row) {
+        assert_true(
+            abs((float) $row['stok_akhir'] - (float) $row['qty']) < 0.0001,
+            'warehouse ledger mismatch for ' . $row['kode']
+        );
+    }
+});
+
+check('double-entry journals are balanced', function () use ($pdo): void {
+    $rows = $pdo->query(
+        'SELECT e.entry_no, COALESCE(SUM(l.debit), 0) AS debit, COALESCE(SUM(l.credit), 0) AS credit
+         FROM journal_entries e JOIN journal_entry_lines l ON l.journal_entry_id = e.id
+         GROUP BY e.id'
+    )->fetchAll();
+    assert_true(count($rows) > 0, 'no double-entry journals found');
+    foreach ($rows as $row) {
+        assert_true(
+            abs((float) $row['debit'] - (float) $row['credit']) < 0.01,
+            'unbalanced journal ' . $row['entry_no']
+        );
+    }
+});
+
+check('tracked lot balances reconcile to warehouse stock', function () use ($pdo): void {
+    $rows = $pdo->query(
+        'SELECT p.kode, s.qty AS warehouse_qty, SUM(l.qty) AS lot_qty
+         FROM inventory_lots l
+         JOIN stok_gudang s ON s.produk_id = l.produk_id AND s.gudang_id = l.gudang_id
+         JOIN produk p ON p.id = l.produk_id
+         GROUP BY l.produk_id, l.gudang_id, p.kode, s.qty'
+    )->fetchAll();
+    foreach ($rows as $row) {
+        assert_true(
+            abs((float) $row['warehouse_qty'] - (float) $row['lot_qty']) < 0.0001,
+            'lot balance mismatch for ' . $row['kode']
+        );
+    }
+});
+
+check('tracked stock issues the earliest unexpired lot first', function () use ($pdo): void {
+    $productId = (int) $pdo->query('SELECT id FROM produk WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
+    assert_true($productId > 0, 'no product available for lot test');
+
+    $pdo->beginTransaction();
+    try {
+        $warehouseCode = 'TST-' . strtoupper(bin2hex(random_bytes(5)));
+        $pdo->prepare('INSERT INTO gudang (kode, nama, is_default, aktif) VALUES (?, ?, 0, 1)')
+            ->execute([$warehouseCode, 'Temporary lot test']);
+        $warehouseId = (int) $pdo->lastInsertId();
+
+        change_warehouse_stock($pdo, $productId, $warehouseId, 3, 'LOT-LATER', '2099-12-31', 'test', 1);
+        change_warehouse_stock($pdo, $productId, $warehouseId, 4, 'LOT-EARLIER', '2098-12-31', 'test', 2);
+        $result = change_warehouse_stock($pdo, $productId, $warehouseId, -2, null, null, 'test', 3);
+
+        assert_same('LOT-EARLIER', $result['lots_issued'][0]['lot_code'], 'FEFO allocation order');
+        assert_same(2.0, $result['lots_issued'][0]['qty'], 'issued quantity');
+    } finally {
+        $pdo->rollBack();
+    }
+});
+
+check('double-entry posting balances and rejects unbalanced lines', function () use ($pdo): void {
+    $pdo->beginTransaction();
+    try {
+        $entryId = post_double_entry($pdo, date('Y-m-d'), 'Temporary journal test', 'test_entry', random_int(1, PHP_INT_MAX), [
+            ['account_code' => '1200', 'debit' => 125, 'credit' => 0],
+            ['account_code' => '2000', 'debit' => 0, 'credit' => 125],
+        ]);
+        $stmt = $pdo->prepare(
+            'SELECT SUM(debit) AS debit, SUM(credit) AS credit
+             FROM journal_entry_lines WHERE journal_entry_id = ?'
+        );
+        $stmt->execute([$entryId]);
+        $totals = $stmt->fetch();
+        assert_same(125.0, (float) $totals['debit'], 'journal debit total');
+        assert_same(125.0, (float) $totals['credit'], 'journal credit total');
+
+        $rejected = false;
+        try {
+            post_double_entry($pdo, date('Y-m-d'), 'Unbalanced journal test', 'test_entry', random_int(1, PHP_INT_MAX), [
+                ['account_code' => '1200', 'debit' => 125, 'credit' => 0],
+                ['account_code' => '2000', 'debit' => 0, 'credit' => 100],
+            ]);
+        } catch (InvalidArgumentException) {
+            $rejected = true;
+        }
+        assert_true($rejected, 'unbalanced journal was accepted');
+    } finally {
+        $pdo->rollBack();
     }
 });
 

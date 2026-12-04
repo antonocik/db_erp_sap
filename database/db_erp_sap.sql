@@ -11,6 +11,13 @@ CREATE DATABASE IF NOT EXISTS db_erp_sap
 USE db_erp_sap;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS lot_movements;
+DROP TABLE IF EXISTS inventory_lots;
+DROP TABLE IF EXISTS journal_entry_lines;
+DROP TABLE IF EXISTS journal_entries;
+DROP TABLE IF EXISTS accounts;
+DROP TABLE IF EXISTS transaction_attachments;
+DROP TABLE IF EXISTS approval_requests;
 DROP TABLE IF EXISTS schema_migrations;
 DROP TABLE IF EXISTS stock_opname_detail;
 DROP TABLE IF EXISTS stock_opname;
@@ -23,7 +30,11 @@ DROP TABLE IF EXISTS login_history;
 DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS document_sequences;
 DROP TABLE IF EXISTS jurnal_keuangan;
+DROP TABLE IF EXISTS transfer_stok_detail;
+DROP TABLE IF EXISTS transfer_stok;
 DROP TABLE IF EXISTS mutasi_stok;
+DROP TABLE IF EXISTS stok_gudang;
+DROP TABLE IF EXISTS gudang;
 DROP TABLE IF EXISTS penjualan_detail;
 DROP TABLE IF EXISTS penjualan;
 DROP TABLE IF EXISTS penerimaan_barang_detail;
@@ -124,6 +135,31 @@ CREATE TABLE produk (
     KEY idx_produk_kategori (kategori)
 ) ENGINE = InnoDB;
 
+CREATE TABLE gudang (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kode       VARCHAR(30) NOT NULL,
+    nama       VARCHAR(100) NOT NULL,
+    alamat     VARCHAR(255) NULL,
+    is_default TINYINT(1) NOT NULL DEFAULT 0,
+    aktif      TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_gudang_kode (kode)
+) ENGINE = InnoDB;
+
+INSERT INTO gudang (id, kode, nama, is_default, aktif)
+VALUES (1, 'GUD-UTAMA', 'Gudang Utama', 1, 1);
+
+CREATE TABLE stok_gudang (
+    gudang_id  INT UNSIGNED NOT NULL,
+    produk_id  INT UNSIGNED NOT NULL,
+    qty        DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (gudang_id, produk_id),
+    KEY idx_stok_gudang_produk (produk_id),
+    CONSTRAINT fk_stok_gudang_gudang FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_stok_gudang_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
 -- ---------------------------------------------------------------------
 -- 4. Master mitra (supplier & customer dalam satu tabel)
 -- ---------------------------------------------------------------------
@@ -154,7 +190,9 @@ CREATE TABLE pembelian (
     tanggal      DATE NOT NULL,
     jatuh_tempo  DATE NULL,
     supplier_id  INT UNSIGNED NOT NULL,
+    gudang_id    INT UNSIGNED NOT NULL DEFAULT 1,
     status       ENUM('Draft', 'Partially Received', 'Completed', 'Cancelled', 'Closed') NOT NULL DEFAULT 'Draft',
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'Not Required',
     status_bayar ENUM('Belum Bayar', 'Sebagian', 'Lunas') NOT NULL DEFAULT 'Belum Bayar',
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
@@ -169,6 +207,7 @@ CREATE TABLE pembelian (
     KEY idx_pembelian_status (status),
     KEY idx_pembelian_bayar (status_bayar),
     CONSTRAINT fk_pembelian_supplier FOREIGN KEY (supplier_id) REFERENCES mitra (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_pembelian_gudang FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_pembelian_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
@@ -227,7 +266,9 @@ CREATE TABLE penjualan (
     tanggal      DATE NOT NULL,
     jatuh_tempo  DATE NULL,
     customer_id  INT UNSIGNED NOT NULL,
+    gudang_id    INT UNSIGNED NOT NULL DEFAULT 1,
     status       ENUM('Draft', 'Delivered', 'Cancelled') NOT NULL DEFAULT 'Draft',
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'Not Required',
     status_bayar ENUM('Belum Bayar', 'Sebagian', 'Lunas') NOT NULL DEFAULT 'Belum Bayar',
     total        DECIMAL(15, 2) NOT NULL DEFAULT 0,
     total_dibayar DECIMAL(15, 2) NOT NULL DEFAULT 0,
@@ -242,6 +283,7 @@ CREATE TABLE penjualan (
     KEY idx_penjualan_status (status),
     KEY idx_penjualan_bayar (status_bayar),
     CONSTRAINT fk_penjualan_customer FOREIGN KEY (customer_id) REFERENCES mitra (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_penjualan_gudang FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_penjualan_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
@@ -264,7 +306,8 @@ CREATE TABLE mutasi_stok (
     id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     tanggal     DATETIME NOT NULL,
     produk_id   INT UNSIGNED NOT NULL,
-    ref_type    ENUM('opening', 'pembelian', 'penjualan', 'adjustment', 'retur_pembelian', 'retur_penjualan', 'opname') NOT NULL,
+    gudang_id   INT UNSIGNED NOT NULL DEFAULT 1,
+    ref_type    ENUM('opening', 'pembelian', 'penjualan', 'adjustment', 'retur_pembelian', 'retur_penjualan', 'opname', 'transfer') NOT NULL,
     ref_id      INT UNSIGNED NULL,
     ref_no      VARCHAR(40) NULL,
     keterangan  VARCHAR(255) NULL,
@@ -274,7 +317,35 @@ CREATE TABLE mutasi_stok (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_mutasi_produk_tanggal (produk_id, tanggal),
     KEY idx_mutasi_ref (ref_type, ref_id),
+    KEY idx_mutasi_gudang (gudang_id, tanggal),
+    CONSTRAINT fk_mutasi_gudang FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_mutasi_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+CREATE TABLE transfer_stok (
+    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    no_transfer      VARCHAR(40) NOT NULL,
+    tanggal          DATE NOT NULL,
+    gudang_asal_id   INT UNSIGNED NOT NULL,
+    gudang_tujuan_id INT UNSIGNED NOT NULL,
+    catatan          VARCHAR(255) NULL,
+    created_by       INT UNSIGNED NULL,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_transfer_stok_no (no_transfer),
+    KEY idx_transfer_tanggal (tanggal),
+    CONSTRAINT fk_transfer_asal FOREIGN KEY (gudang_asal_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_transfer_tujuan FOREIGN KEY (gudang_tujuan_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_transfer_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE transfer_stok_detail (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    transfer_id INT UNSIGNED NOT NULL,
+    produk_id   INT UNSIGNED NOT NULL,
+    qty         DECIMAL(15, 2) NOT NULL,
+    KEY idx_transfer_detail_transfer (transfer_id),
+    CONSTRAINT fk_transfer_detail_transfer FOREIGN KEY (transfer_id) REFERENCES transfer_stok (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_transfer_detail_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -430,6 +501,7 @@ CREATE TABLE stock_opname (
     id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     no_opname    VARCHAR(40) NOT NULL,
     tanggal      DATE NOT NULL,
+    gudang_id   INT UNSIGNED NOT NULL DEFAULT 1,
     status       ENUM('Draft', 'Completed', 'Cancelled') NOT NULL DEFAULT 'Draft',
     catatan      VARCHAR(255) NULL,
     created_by   INT UNSIGNED NULL,
@@ -437,6 +509,7 @@ CREATE TABLE stock_opname (
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_opname_no (no_opname),
     KEY idx_opname_tanggal (tanggal),
+    CONSTRAINT fk_opname_gudang FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_opname_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
@@ -454,11 +527,122 @@ CREATE TABLE stock_opname_detail (
     CONSTRAINT fk_opname_detail_produk FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE = InnoDB;
 
+CREATE TABLE approval_requests (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    entity_type ENUM('pembelian', 'penjualan') NOT NULL,
+    entity_id INT UNSIGNED NOT NULL,
+    requested_by INT UNSIGNED NULL,
+    decision_by INT UNSIGNED NULL,
+    status ENUM('Pending', 'Approved', 'Rejected') NOT NULL DEFAULT 'Pending',
+    catatan VARCHAR(255) NULL,
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at DATETIME NULL,
+    KEY idx_approval_status (status, requested_at),
+    KEY idx_approval_entity (entity_type, entity_id),
+    CONSTRAINT fk_approval_requested_by FOREIGN KEY (requested_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_approval_decision_by FOREIGN KEY (decision_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE transaction_attachments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    entity_type ENUM('pembelian', 'penjualan', 'pembayaran', 'retur_pembelian', 'retur_penjualan', 'stock_opname') NOT NULL,
+    entity_id INT UNSIGNED NOT NULL,
+    original_name VARCHAR(255) NOT NULL,
+    stored_name CHAR(64) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT UNSIGNED NOT NULL,
+    uploaded_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_attachment_entity (entity_type, entity_id),
+    CONSTRAINT fk_attachment_user FOREIGN KEY (uploaded_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE accounts (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kode VARCHAR(20) NOT NULL,
+    nama VARCHAR(100) NOT NULL,
+    tipe ENUM('asset', 'liability', 'equity', 'revenue', 'expense') NOT NULL,
+    aktif TINYINT(1) NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_account_code (kode)
+) ENGINE = InnoDB;
+
+CREATE TABLE journal_entries (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    entry_no VARCHAR(40) NOT NULL,
+    tanggal DATE NOT NULL,
+    keterangan VARCHAR(255) NOT NULL,
+    source_type VARCHAR(30) NOT NULL DEFAULT 'manual',
+    source_id BIGINT UNSIGNED NULL,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_journal_entry_no (entry_no),
+    UNIQUE KEY uq_journal_entry_source (source_type, source_id),
+    KEY idx_journal_entry_date (tanggal),
+    CONSTRAINT fk_journal_entry_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE journal_entry_lines (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    journal_entry_id BIGINT UNSIGNED NOT NULL,
+    account_id INT UNSIGNED NOT NULL,
+    debit DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    credit DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    memo VARCHAR(255) NULL,
+    KEY idx_journal_line_entry (journal_entry_id),
+    KEY idx_journal_line_account (account_id),
+    CONSTRAINT fk_journal_line_entry FOREIGN KEY (journal_entry_id) REFERENCES journal_entries (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_journal_line_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
+CREATE TABLE inventory_lots (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    produk_id INT UNSIGNED NOT NULL,
+    gudang_id INT UNSIGNED NOT NULL,
+    lot_code VARCHAR(80) NOT NULL,
+    expiry_date DATE NULL,
+    qty DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_inventory_lot (produk_id, gudang_id, lot_code),
+    KEY idx_lot_expiry (expiry_date),
+    CONSTRAINT fk_lot_product FOREIGN KEY (produk_id) REFERENCES produk (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_lot_warehouse FOREIGN KEY (gudang_id) REFERENCES gudang (id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
+CREATE TABLE lot_movements (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    lot_id BIGINT UNSIGNED NOT NULL,
+    ref_type VARCHAR(30) NOT NULL,
+    ref_id INT UNSIGNED NULL,
+    qty_in DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    qty_out DECIMAL(15, 2) NOT NULL DEFAULT 0,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_lot_movement_ref (ref_type, ref_id),
+    CONSTRAINT fk_lot_movement_lot FOREIGN KEY (lot_id) REFERENCES inventory_lots (id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_lot_movement_user FOREIGN KEY (created_by) REFERENCES users (id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE = InnoDB;
+
+INSERT INTO accounts (kode, nama, tipe) VALUES
+('1000', 'Kas dan Bank', 'asset'),
+('1100', 'Piutang Usaha', 'asset'),
+('1200', 'Persediaan', 'asset'),
+('2000', 'Utang Usaha', 'liability'),
+('3000', 'Modal', 'equity'),
+('4000', 'Pendapatan Penjualan', 'revenue'),
+('4100', 'Retur Penjualan', 'revenue'),
+('5000', 'Harga Pokok Penjualan', 'expense'),
+('5100', 'Beban Operasional', 'expense');
+
 INSERT INTO schema_migrations (version) VALUES
 ('20261203_backfill_roles_payments'),
 ('20261203_operational_control'),
 ('20261203_payment_permission'),
 ('20261203_po_closed_status'),
+('20261204_multiwarehouse'),
+('20261204_department_workflows'),
+('20261204_user_avatar'),
+('20261205_advanced_erp'),
 ('20261203_password_hardening');
 
 -- =====================================================================
@@ -467,9 +651,9 @@ INSERT INTO schema_migrations (version) VALUES
 
 INSERT INTO roles (id, kode, nama, deskripsi, permissions) VALUES
 (1, 'admin',      'Admin',            'Akses penuh ke seluruh modul, jurnal, laporan, dan manajemen user.', '["*"]'),
-(2, 'gudang',     'Staff Gudang',     'Menerima barang PO, memproses pengiriman SO, dan melakukan stock opname.', '["inventory.read","inventory.receive","inventory.opname","sales.read","sales.deliver","purchasing.read","retur.read"]'),
-(3, 'purchasing', 'Staff Purchasing', 'Mengelola produk, supplier, PO, penerimaan barang, dan retur pembelian.', '["master.produk.manage","master.mitra.manage","purchasing.read","purchasing.create","purchasing.receive","purchasing.close","purchasing.return","finance.payment.supplier","inventory.read","retur.read","reports.read"]'),
-(4, 'sales',      'Staff Sales',      'Mengelola customer, membuat SO, mencatat pembayaran, dan retur penjualan.', '["master.mitra.manage","sales.read","sales.create","sales.deliver","sales.return","finance.payment.customer","inventory.read","retur.read","reports.read"]');
+(2, 'gudang',     'Staff Gudang',     'Menerima barang PO, memproses pengiriman SO, dan melakukan stock opname.', '["inventory.read","inventory.receive","inventory.opname","inventory.transfer","inventory.lot.manage","transaction.attachments","sales.read","sales.deliver","purchasing.read","retur.read"]'),
+(3, 'purchasing', 'Staff Purchasing', 'Mengelola produk, supplier, PO, penerimaan barang, dan retur pembelian.', '["master.produk.manage","master.mitra.manage","purchasing.read","purchasing.create","purchasing.receive","purchasing.close","purchasing.return","finance.payment.supplier","finance.aging.read","transaction.attachments","inventory.read","inventory.transfer","inventory.lot.manage","retur.read","reports.read"]'),
+(4, 'sales',      'Staff Sales',      'Mengelola customer, membuat SO, mencatat pembayaran, dan retur penjualan.', '["master.mitra.manage","sales.read","sales.create","sales.deliver","sales.return","finance.payment.customer","finance.aging.read","transaction.attachments","inventory.read","inventory.lot.manage","retur.read","reports.read"]');
 
 -- Password asli: admin123 / gudang123 / purchasing123 / sales123
 INSERT INTO users (id, nama, username, password_hash, role_id, aktif) VALUES
@@ -485,6 +669,9 @@ INSERT INTO produk (id, kode, nama, satuan, harga_beli, harga_jual, stok) VALUES
 (4, 'SKU-004', 'Kertas Fotocopy F4',    'BOX', 210000, 245000, 30),
 (5, 'SKU-005', 'Minyak Goreng Kemasan', 'BOX', 165000, 185000, 60),
 (6, 'SKU-006', 'Plastik Wrapping', 'PCS', 12000, 18000, 5);
+
+INSERT INTO stok_gudang (gudang_id, produk_id, qty)
+SELECT 1, id, stok FROM produk;
 
 INSERT INTO mitra (id, tipe, kode, nama, alamat, telepon, email) VALUES
 (1, 'supplier', 'SUP-001', 'PT Sinar Jaya Paper',    'Jl. Industri Raya No. 12, Bekasi',   '021-8899001',    'sales@sinarjaya.co.id'),
@@ -577,6 +764,61 @@ INSERT INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jeni
 -- Beban operasional contoh (entri manual, hari ini)
 INSERT INTO jurnal_keuangan (tanggal, ref_type, ref_id, ref_no, keterangan, jenis, nominal) VALUES
 (@today, 'manual', NULL, 'Beban Listrik & Internet', 'Beban operasional bulan berjalan', 'keluar', 750000);
+
+INSERT INTO journal_entries (entry_no, tanggal, keterangan, source_type, source_id)
+SELECT CONCAT('LEG-', j.id), j.tanggal, j.keterangan, 'cash_journal', j.id
+FROM jurnal_keuangan j;
+
+INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, memo)
+SELECT e.id, a.id, j.nominal, 0, j.keterangan
+FROM jurnal_keuangan j
+JOIN journal_entries e ON e.source_type = 'cash_journal' AND e.source_id = j.id
+LEFT JOIN pembayaran b ON j.ref_type = 'pembayaran' AND b.id = j.ref_id
+JOIN accounts a ON a.kode = CASE
+    WHEN j.ref_type = 'pembayaran' AND b.tipe = 'utang' THEN '2000'
+    WHEN j.jenis = 'masuk' THEN '1000'
+    WHEN j.ref_type = 'pembayaran' AND b.tipe = 'piutang' THEN '1000'
+    ELSE '5100'
+END;
+
+INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, memo)
+SELECT e.id, a.id, 0, j.nominal, j.keterangan
+FROM jurnal_keuangan j
+JOIN journal_entries e ON e.source_type = 'cash_journal' AND e.source_id = j.id
+LEFT JOIN pembayaran b ON j.ref_type = 'pembayaran' AND b.id = j.ref_id
+JOIN accounts a ON a.kode = CASE
+    WHEN j.ref_type = 'pembayaran' AND b.tipe = 'piutang' THEN '1100'
+    WHEN j.jenis = 'masuk' THEN '4000'
+    ELSE '1000'
+END;
+
+INSERT INTO journal_entries (entry_no, tanggal, keterangan, source_type, source_id)
+SELECT CONCAT('LEG-GR-', g.id), g.tanggal, CONCAT('Penerimaan persediaan ', g.no_gr), 'goods_receipt', g.id
+FROM penerimaan_barang g;
+INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, memo)
+SELECT e.id, a.id, IF(a.kode = '1200', g.total, 0), IF(a.kode = '2000', g.total, 0), g.no_gr
+FROM penerimaan_barang g
+JOIN journal_entries e ON e.source_type = 'goods_receipt' AND e.source_id = g.id
+JOIN accounts a ON a.kode IN ('1200', '2000');
+
+INSERT INTO journal_entries (entry_no, tanggal, keterangan, source_type, source_id)
+SELECT CONCAT('LEG-SO-', p.id), COALESCE(p.delivered_at, CONCAT(p.tanggal, ' 00:00:00')),
+       CONCAT('Penjualan ', COALESCE(p.invoice_no, p.no_so)), 'penjualan', p.id
+FROM penjualan p WHERE p.status = 'Delivered';
+INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, memo)
+SELECT e.id, a.id, IF(a.kode = '1100', p.total, 0), IF(a.kode = '4000', p.total, 0), p.no_so
+FROM penjualan p
+JOIN journal_entries e ON e.source_type = 'penjualan' AND e.source_id = p.id
+JOIN accounts a ON a.kode IN ('1100', '4000')
+WHERE p.status = 'Delivered';
+INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, memo)
+SELECT e.id, a.id, IF(a.kode = '5000', costs.total_cost, 0), IF(a.kode = '1200', costs.total_cost, 0), p.no_so
+FROM penjualan p
+JOIN journal_entries e ON e.source_type = 'penjualan' AND e.source_id = p.id
+JOIN (SELECT penjualan_id, SUM(qty * hpp) AS total_cost FROM penjualan_detail GROUP BY penjualan_id) costs
+    ON costs.penjualan_id = p.id
+JOIN accounts a ON a.kode IN ('5000', '1200')
+WHERE p.status = 'Delivered' AND costs.total_cost > 0;
 
 -- Seed sequence agar dokumen baru tidak bentrok dengan data contoh
 INSERT INTO document_sequences (prefix, periode, last_number) VALUES

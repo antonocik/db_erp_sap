@@ -21,6 +21,11 @@ $menu = [
     'Inventory' => [
         ['key' => 'kartu_stok', 'label' => 'Kartu Stok', 'icon' => 'bi-journal-text', 'href' => 'kartu_stok.php', 'perm' => 'inventory.read'],
         ['key' => 'stock_opname', 'label' => 'Stock Opname', 'icon' => 'bi-clipboard-check', 'href' => 'stock_opname.php', 'perm' => 'inventory.opname'],
+        ['key' => 'saran_pengadaan', 'label' => 'Saran Pengadaan', 'icon' => 'bi-graph-up-arrow', 'href' => 'saran_pengadaan.php', 'perm' => 'purchasing.read'],
+        ['key' => 'batch', 'label' => 'Batch & Kedaluwarsa', 'icon' => 'bi-upc-scan', 'href' => 'batch.php', 'perm' => 'inventory.lot.manage'],
+        ['key' => 'barcode', 'label' => 'Pencarian Barcode', 'icon' => 'bi-upc-scan', 'href' => 'barcode.php', 'perm' => 'inventory.read'],
+        ['key' => 'transfer_stok', 'label' => 'Transfer Antar Gudang', 'icon' => 'bi-arrow-left-right', 'href' => 'transfer_stok.php', 'perm' => 'inventory.transfer'],
+        ['key' => 'gudang', 'label' => 'Kelola Gudang', 'icon' => 'bi-building', 'href' => 'gudang.php', 'perm' => 'inventory.warehouse.manage'],
     ],
     'Sales' => [
         ['key' => 'penjualan', 'label' => 'Sales Order (SO)', 'icon' => 'bi-receipt', 'href' => 'penjualan.php', 'perm' => 'sales.read'],
@@ -29,12 +34,16 @@ $menu = [
     'Keuangan' => [
         ['key' => 'pembayaran_piutang', 'label' => 'Pembayaran Piutang', 'icon' => 'bi-cash-coin', 'href' => 'pembayaran.php?tipe=piutang', 'perm' => 'finance.payment.customer'],
         ['key' => 'pembayaran_utang', 'label' => 'Pembayaran Utang', 'icon' => 'bi-wallet2', 'href' => 'pembayaran.php?tipe=utang', 'perm' => 'finance.payment.supplier'],
+        ['key' => 'aging', 'label' => 'Aging Piutang & Utang', 'icon' => 'bi-alarm', 'href' => 'aging.php', 'perm' => 'finance.aging.read'],
         ['key' => 'jurnal', 'label' => 'Jurnal Keuangan', 'icon' => 'bi-cash-stack', 'href' => 'jurnal_keuangan.php', 'roles' => ['Admin']],
         ['key' => 'laba_rugi', 'label' => 'Laporan Laba Rugi', 'icon' => 'bi-graph-up-arrow', 'href' => 'laporan_labarugi.php', 'roles' => ['Admin']],
+        ['key' => 'buku_besar', 'label' => 'Buku Besar', 'icon' => 'bi-journal-bookmark', 'href' => 'buku_besar.php', 'perm' => 'finance.accounting.manage'],
     ],
     'Administrasi' => [
         ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-gear', 'href' => 'manajemen_user.php', 'roles' => ['Admin']],
         ['key' => 'audit_log', 'label' => 'Audit Log', 'icon' => 'bi-shield-check', 'href' => 'audit_log.php', 'roles' => ['Admin']],
+        ['key' => 'persetujuan', 'label' => 'Persetujuan Dokumen', 'icon' => 'bi-check2-square', 'href' => 'persetujuan.php', 'roles' => ['Admin']],
+        ['key' => 'lampiran', 'label' => 'Lampiran Transaksi', 'icon' => 'bi-paperclip', 'href' => 'lampiran.php', 'perm' => 'transaction.attachments'],
     ],
 ];
 ?>
