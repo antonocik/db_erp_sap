@@ -60,6 +60,17 @@ check('user security and avatar columns', function () use ($pdo): void {
     assert_true(in_array('avatar_path', $columns, true), 'avatar_path missing');
 });
 
+check('department role permissions', function () use ($pdo): void {
+    $rows = $pdo->query("SELECT kode, permissions FROM roles WHERE kode IN ('gudang', 'purchasing')")
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+    $warehouse = json_decode((string) ($rows['gudang'] ?? ''), true);
+    $purchasing = json_decode((string) ($rows['purchasing'] ?? ''), true);
+
+    assert_true(is_array($warehouse) && in_array('inventory.receive', $warehouse, true), 'warehouse receiving permission missing');
+    assert_true(is_array($purchasing) && in_array('purchasing.receive', $purchasing, true), 'purchasing receiving permission missing');
+    assert_true(is_array($purchasing) && in_array('purchasing.close', $purchasing, true), 'purchasing close permission missing');
+});
+
 check('seed users and admin password', function () use ($pdo): void {
     $count = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
     assert_true($count >= 4, 'expected at least 4 users');

@@ -6,7 +6,7 @@ require_once __DIR__ . '/config/config.php';
 require_login();
 
 $canCreate  = can('purchasing.create');
-$canReceive = can('purchasing.receive');
+$canReceive = can('purchasing.receive') || can('inventory.receive');
 $canClose   = can('purchasing.close') || has_role('Admin');
 
 /* ---------------------------------------------------------------------
