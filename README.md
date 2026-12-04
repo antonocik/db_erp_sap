@@ -45,8 +45,9 @@ memperhatikan pengaturan reduced motion. Perubahan stok dan kas dijalankan dalam
 | Audit Log | Rekam login, perubahan master data, transaksi, pembayaran, retur, opname, dan user; filter modul/aksi/tanggal |
 
 Panduan langkah demi langkah untuk Gudang, Purchasing, Sales, Keuangan, dan Admin tersedia
-di [Panduan Penggunaan per Departemen](docs/panduan-penggunaan-departemen.md). Panduan
-tersebut mengikuti izin role bawaan dan menjelaskan batas modul yang belum tersedia.
+dalam [format Markdown](docs/panduan-penggunaan-departemen.md) dan
+[PDF](docs/panduan-penggunaan-departemen.pdf). Panduan tersebut mengikuti izin role
+bawaan dan menjelaskan batas modul yang belum tersedia.
 
 ---
 
@@ -124,6 +125,7 @@ db_erp_sap/
 ├── docs/
 │   ├── ERD.md              # relasi tabel & catatan desain
 │   ├── panduan-penggunaan-departemen.md # prosedur kerja per fungsi
+│   ├── panduan-penggunaan-departemen.pdf # versi PDF siap dibagikan
 │   └── screenshots/        # gambar dokumentasi untuk README
 ├── storage/
 │   ├── logs/               # log aplikasi (opsional)
