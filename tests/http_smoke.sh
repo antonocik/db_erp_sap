@@ -32,6 +32,10 @@ if ! grep -q "Ringkasan operasional" "$DASHBOARD_PAGE"; then
     echo "FAIL login did not reach dashboard"
     exit 1
 fi
+if ! grep -q 'id="operationalTrendChart"' "$DASHBOARD_PAGE"; then
+    echo "FAIL dashboard trend chart was not rendered"
+    exit 1
+fi
 
 declare -A PAGE_MARKERS=(
     [index.php]="Ringkasan operasional"
@@ -47,7 +51,17 @@ declare -A PAGE_MARKERS=(
     [laporan_labarugi.php]="Laporan Laba Rugi"
     [audit_log.php]="Audit Log"
     [manajemen_user.php]="Manajemen User"
+    [pengaturan_perusahaan.php]="Simpan profil perusahaan"
     [profil.php]="Profil &amp; Keamanan"
+    [aging.php]="Aging Piutang"
+    [gudang.php]="Kelola Gudang"
+    [transfer_stok.php]="Transfer Antar Gudang"
+    [saran_pengadaan.php]="Saran Pengadaan"
+    [persetujuan.php]="Persetujuan Dokumen"
+    [lampiran.php]="Lampiran Transaksi"
+    [batch.php]="Batch &amp; Kedaluwarsa"
+    [barcode.php]="Pencarian Barcode"
+    [buku_besar.php]="Buku Besar Double-Entry"
 )
 
 for path in "${!PAGE_MARKERS[@]}"; do
@@ -70,5 +84,15 @@ for path in "${!PAGE_MARKERS[@]}"; do
     fi
     echo "PASS $path"
 done
+
+curl -fsS -D "$LOGIN_PAGE" -b "$COOKIE_JAR" \
+    "$BASE_URL/aging.php?export=csv" -o "$PAGE_BODY"
+if ! grep -qi '^Content-Type: text/csv' "$LOGIN_PAGE" ||
+   ! grep -q 'Jenis,.*Mitra' "$PAGE_BODY" ||
+   ! grep -q 'TOTAL SISA' "$PAGE_BODY"; then
+    echo "FAIL aging CSV export did not include its expected headers and totals"
+    exit 1
+fi
+echo "PASS aging CSV export"
 
 echo "HTTP smoke tests passed"

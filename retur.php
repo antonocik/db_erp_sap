@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/accounting.php';
+require_once __DIR__ . '/includes/inventory.php';
 require_login();
 
 $tipe = (string) query('tipe', 'penjualan');
@@ -236,7 +238,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->beginTransaction();
             try {
-                $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE id = ? FOR UPDATE");
+                if ($postTipe === 'penjualan') {
+                    $stmt = $pdo->prepare(
+                        'SELECT r.*, p.gudang_id FROM retur_penjualan r
+                         JOIN penjualan p ON p.id = r.penjualan_id
+                         WHERE r.id = ? FOR UPDATE'
+                    );
+                } else {
+                    $stmt = $pdo->prepare(
+                        'SELECT r.*, p.gudang_id FROM retur_pembelian r
+                         JOIN pembelian p ON p.id = r.pembelian_id
+                         WHERE r.id = ? FOR UPDATE'
+                    );
+                }
                 $stmt->execute([$id]);
                 $retur = $stmt->fetch();
                 if (!$retur) {
@@ -253,35 +267,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Retur tidak memiliki item.');
                 }
 
-                $lockProduct = $pdo->prepare('SELECT stok FROM produk WHERE id = ? FOR UPDATE');
-                $updateStock = $pdo->prepare('UPDATE produk SET stok = ? WHERE id = ?');
                 $refType = $postTipe === 'penjualan' ? 'retur_penjualan' : 'retur_pembelian';
                 $insertMutasi = $pdo->prepare(
                     "INSERT INTO mutasi_stok
-                        (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
-                     VALUES (NOW(), ?, ?, ?, ?, ?, ?, ?, ?)"
+                        (tanggal, produk_id, gudang_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                     VALUES (NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 );
 
                 foreach ($details as $detail) {
-                    $lockProduct->execute([$detail['produk_id']]);
-                    $stokLama = (float) $lockProduct->fetchColumn();
                     $qty = (float) $detail['qty'];
                     if ($postTipe === 'penjualan') {
-                        $stokBaru = $stokLama + $qty;
+                        $deltaStok = $qty;
                         $qtyMasuk = $qty;
                         $qtyKeluar = 0;
                     } else {
-                        if ($qty > $stokLama + 0.0001) {
-                            throw new RuntimeException('Stok tidak mencukupi untuk retur pembelian. Tersedia ' . format_qty($stokLama) . '.');
-                        }
-                        $stokBaru = $stokLama - $qty;
+                        $deltaStok = -$qty;
                         $qtyMasuk = 0;
                         $qtyKeluar = $qty;
                     }
-                    $updateStock->execute([$stokBaru, $detail['produk_id']]);
+                    $stock = change_warehouse_stock(
+                        $pdo,
+                        (int) $detail['produk_id'],
+                        (int) $retur['gudang_id'],
+                        $deltaStok,
+                        null,
+                        null,
+                        $refType,
+                        $id
+                    );
                     $insertMutasi->execute([
-                        $detail['produk_id'], $refType, $id, $retur['no_retur'],
-                        'Retur ' . $retur['no_retur'], $qtyMasuk, $qtyKeluar, $stokBaru,
+                        $detail['produk_id'], (int) $retur['gudang_id'], $refType, $id, $retur['no_retur'],
+                        'Retur ' . $retur['no_retur'], $qtyMasuk, $qtyKeluar, $stock['warehouse_after'],
                     ]);
                 }
 
@@ -299,6 +315,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $postTipe === 'penjualan' ? 'keluar' : 'masuk',
                     $retur['total'],
                 ]);
+
+                if ($postTipe === 'penjualan') {
+                    $costTotal = 0.0;
+                    foreach ($details as $detail) {
+                        $costTotal += (float) ($detail['hpp'] ?? 0) * (float) $detail['qty'];
+                    }
+                    $ledgerLines = [
+                        ['account_code' => '4100', 'debit' => (float) $retur['total'], 'credit' => 0],
+                        ['account_code' => '1000', 'debit' => 0, 'credit' => (float) $retur['total']],
+                    ];
+                    if ($costTotal > 0) {
+                        $ledgerLines[] = ['account_code' => '1200', 'debit' => $costTotal, 'credit' => 0];
+                        $ledgerLines[] = ['account_code' => '5000', 'debit' => 0, 'credit' => $costTotal];
+                    }
+                } else {
+                    $ledgerLines = [
+                        ['account_code' => '1000', 'debit' => (float) $retur['total'], 'credit' => 0],
+                        ['account_code' => '1200', 'debit' => 0, 'credit' => (float) $retur['total']],
+                    ];
+                }
+                post_double_entry($pdo, date('Y-m-d'), 'Retur ' . $postTipe . ' ' . $retur['no_retur'], $refType, $id, $ledgerLines);
 
                 audit_log('complete', 'return_' . $postTipe, $table, $id, ['status' => 'Draft'], [
                     'status' => 'Completed', 'total' => $retur['total'],

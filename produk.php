@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/includes/inventory.php';
 require_login();
 
 $canManage = can('master.produk.manage');
@@ -64,31 +65,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('Produk tidak ditemukan.');
                     }
 
+                    $gudangId = default_warehouse_id($pdo);
+                    $selisih = $stok - (float) $old['stok'];
+                    $stokGudang = null;
+                    if (abs($selisih) > 0.0001) {
+                        $stokGudang = change_warehouse_stock($pdo, $id, $gudangId, $selisih);
+                    }
+
                     $pdo->prepare(
                         'UPDATE produk
                          SET kode = ?, barcode = ?, nama = ?, kategori = ?, satuan = ?,
-                             harga_beli = ?, harga_jual = ?, stok = ?, stok_minimum = ?,
+                             harga_beli = ?, harga_jual = ?, stok_minimum = ?,
                              stok_maksimum = ?, lokasi_rak = ?, aktif = ?
                          WHERE id = ?'
                     )->execute([
                         $kode, $barcode !== '' ? $barcode : null, $nama,
                         $kategori !== '' ? $kategori : null, $satuan, $hargaBeli, $hargaJual,
-                        $stok, $stokMinimum, $stokMaksimum,
+                        $stokMinimum, $stokMaksimum,
                         $lokasiRak !== '' ? $lokasiRak : null, $aktif, $id,
                     ]);
 
-                    $selisih = $stok - (float) $old['stok'];
                     if (abs($selisih) > 0.0001) {
                         $pdo->prepare(
                             "INSERT INTO mutasi_stok
-                                (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
-                             VALUES (NOW(), ?, 'adjustment', NULL, 'ADJ-MANUAL', ?, ?, ?, ?)"
+                                (tanggal, produk_id, gudang_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                             VALUES (NOW(), ?, ?, 'adjustment', NULL, 'ADJ-MANUAL', ?, ?, ?, ?)"
                         )->execute([
                             $id,
+                            $gudangId,
                             'Penyesuaian stok manual saat edit produk (dari ' . format_qty($old['stok']) . ' menjadi ' . format_qty($stok) . ')',
                             $selisih > 0 ? $selisih : 0,
                             $selisih < 0 ? abs($selisih) : 0,
-                            $stok,
+                            $stokGudang['warehouse_after'],
                         ]);
                     }
 
@@ -115,13 +123,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $lokasiRak !== '' ? $lokasiRak : null, $aktif,
                     ]);
                     $newId = (int) $pdo->lastInsertId();
+                    $gudangId = default_warehouse_id($pdo);
+                    $pdo->prepare(
+                        'INSERT INTO stok_gudang (gudang_id, produk_id, qty) VALUES (?, ?, ?)'
+                    )->execute([$gudangId, $newId, $stok]);
 
                     if ($stok > 0) {
                         $pdo->prepare(
                             "INSERT INTO mutasi_stok
-                                (tanggal, produk_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
-                             VALUES (NOW(), ?, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal produk baru', ?, 0, ?)"
-                        )->execute([$newId, $stok, $stok]);
+                                (tanggal, produk_id, gudang_id, ref_type, ref_id, ref_no, keterangan, qty_masuk, qty_keluar, stok_akhir)
+                             VALUES (NOW(), ?, ?, 'opening', NULL, 'SALDO-AWAL', 'Saldo awal produk baru', ?, 0, ?)"
+                        )->execute([$newId, $gudangId, $stok, $stok]);
                     }
 
                     audit_log('create', 'master_produk', 'produk', $newId, null, [

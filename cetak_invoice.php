@@ -38,6 +38,7 @@ $stmt->execute([$id]);
 $details = $stmt->fetchAll();
 
 $isNew = query('baru') === '1';
+$company = company_profile();
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -134,11 +135,14 @@ $isNew = query('baru') === '1';
             <div class="d-flex gap-3">
                 <div class="brand-mark"><i class="bi bi-boxes"></i></div>
                 <div>
-                    <div class="fw-bold" style="font-size:17px"><?= APP_COMPANY ?></div>
-                    <div class="muted" style="font-size:11.5px"><?= APP_COMPANY_ADDRESS ?></div>
+                    <div class="fw-bold" style="font-size:17px"><?= e($company['nama_perusahaan']) ?></div>
+                    <div class="muted" style="font-size:11.5px"><?= e($company['alamat'] ?: '-') ?></div>
                     <div class="muted" style="font-size:11.5px">
-                        <?= APP_COMPANY_PHONE ?> &middot; <?= APP_COMPANY_EMAIL ?>
+                        <?= e($company['telepon'] ?: '-') ?> &middot; <?= e($company['email'] ?: '-') ?>
                     </div>
+                    <?php if ($company['npwp'] !== ''): ?>
+                        <div class="muted" style="font-size:11.5px">NPWP: <?= e($company['npwp']) ?></div>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="text-end">
@@ -245,7 +249,7 @@ $isNew = query('baru') === '1';
         <div class="signatures">
             <div class="signature">
                 <div class="muted" style="font-size:11px">Hormat kami,</div>
-                <div class="line"><?= APP_COMPANY ?></div>
+                <div class="line"><?= e($company['nama_perusahaan']) ?></div>
             </div>
             <div class="signature">
                 <div class="muted" style="font-size:11px">Diterima oleh,</div>
@@ -254,7 +258,15 @@ $isNew = query('baru') === '1';
         </div>
 
         <div class="invoice-footer">
-            Pembayaran melalui transfer ke rekening <strong>BCA 123-456-7890</strong> a.n. <?= APP_COMPANY ?>.
+            <?php if ($company['nama_bank'] !== '' || $company['nomor_rekening'] !== ''): ?>
+                Pembayaran melalui transfer ke rekening
+                <strong><?= e(trim($company['nama_bank'] . ' ' . $company['nomor_rekening'])) ?></strong>
+                <?php if ($company['nama_pemilik_rekening'] !== ''): ?>
+                    a.n. <?= e($company['nama_pemilik_rekening']) ?>.
+                <?php else: ?>
+                    .
+                <?php endif; ?>
+            <?php endif; ?>
             Mohon cantumkan nomor invoice pada berita transfer. Invoice ini sah tanpa tanda tangan basah.
         </div>
     </div>

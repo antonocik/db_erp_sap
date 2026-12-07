@@ -87,8 +87,126 @@ $soTerbaru = $pdo->query(
      LIMIT 5'
 )->fetchAll();
 
+$currentMonth = new DateTimeImmutable('first day of this month');
+$firstChartMonth = $currentMonth->modify('-5 months');
+$chartEnd = $currentMonth->modify('+1 month');
+$chartStartDate = $firstChartMonth->format('Y-m-01');
+$chartEndDate = $chartEnd->format('Y-m-01');
+$chartMonths = [];
+$chartLabels = [];
+for ($offset = 0; $offset < 6; $offset++) {
+    $month = $firstChartMonth->modify('+' . $offset . ' months');
+    $key = $month->format('Y-m');
+    $chartMonths[$key] = ['sales' => 0.0, 'purchases' => 0.0];
+    $chartLabels[] = $month->format('m/Y');
+}
+
+$salesTrend = $pdo->prepare(
+    "SELECT DATE_FORMAT(delivered_at, '%Y-%m') AS month_key, COALESCE(SUM(total), 0) AS total
+     FROM penjualan
+     WHERE status = 'Delivered' AND delivered_at >= ? AND delivered_at < ?
+     GROUP BY month_key"
+);
+$salesTrend->execute([$chartStartDate, $chartEndDate]);
+foreach ($salesTrend->fetchAll() as $row) {
+    if (isset($chartMonths[$row['month_key']])) {
+        $chartMonths[$row['month_key']]['sales'] = (float) $row['total'];
+    }
+}
+
+$purchaseTrend = $pdo->prepare(
+    "SELECT DATE_FORMAT(received_at, '%Y-%m') AS month_key, COALESCE(SUM(total), 0) AS total
+     FROM pembelian
+     WHERE status = 'Completed' AND received_at >= ? AND received_at < ?
+     GROUP BY month_key"
+);
+$purchaseTrend->execute([$chartStartDate, $chartEndDate]);
+foreach ($purchaseTrend->fetchAll() as $row) {
+    if (isset($chartMonths[$row['month_key']])) {
+        $chartMonths[$row['month_key']]['purchases'] = (float) $row['total'];
+    }
+}
+
+$chartDataJson = json_encode([
+    'labels' => $chartLabels,
+    'sales' => array_column($chartMonths, 'sales'),
+    'purchases' => array_column($chartMonths, 'purchases'),
+], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
+
+$page_chart = true;
+$page_scripts = <<<'JS'
+(() => {
+    const canvas = document.getElementById('operationalTrendChart');
+    if (!canvas) return;
+    if (typeof Chart === 'undefined') {
+        canvas.closest('.dashboard-chart-area').innerHTML =
+            '<div class="text-muted small py-5 text-center">Grafik tidak dapat dimuat. Periksa koneksi ke CDN.</div>';
+        return;
+    }
+
+    const trend = __CHART_DATA__;
+    const currency = new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0
+    });
+
+    new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: trend.labels,
+            datasets: [
+                {
+                    label: 'Penjualan',
+                    data: trend.sales,
+                    borderColor: '#168b6b',
+                    backgroundColor: 'rgba(22, 139, 107, 0.12)',
+                    fill: true,
+                    tension: 0.35,
+                    pointRadius: 3,
+                    pointHoverRadius: 5
+                },
+                {
+                    label: 'Pembelian',
+                    data: trend.purchases,
+                    borderColor: '#4b83df',
+                    backgroundColor: 'rgba(75, 131, 223, 0.08)',
+                    fill: false,
+                    tension: 0.35,
+                    pointRadius: 3,
+                    pointHoverRadius: 5
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { intersect: false, mode: 'index' },
+            plugins: {
+                legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } },
+                tooltip: { callbacks: { label: item => `${item.dataset.label}: ${currency.format(item.raw)}` } }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(111, 125, 117, 0.12)' },
+                    ticks: {
+                        callback: value => new Intl.NumberFormat('id-ID', {
+                            notation: 'compact',
+                            maximumFractionDigits: 1
+                        }).format(value)
+                    }
+                },
+                x: { grid: { display: false } }
+            }
+        }
+    });
+})();
+JS;
+$page_scripts = str_replace('__CHART_DATA__', $chartDataJson, $page_scripts);
+
 $page_title    = 'Dashboard';
-$page_subtitle = 'Ringkasan operasional ' . APP_COMPANY;
+$page_subtitle = 'Ringkasan operasional ' . company_profile()['nama_perusahaan'];
 $active        = 'dashboard';
 
 require __DIR__ . '/includes/header.php';
@@ -214,6 +332,25 @@ require __DIR__ . '/includes/header.php';
                 <div class="stat-hint">Belum diproses kirim</div>
             </div>
         </a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h6><i class="bi bi-graph-up-arrow me-1 text-primary"></i> Tren Penjualan &amp; Pembelian</h6>
+                <span class="ms-auto text-muted small">6 bulan terakhir</span>
+            </div>
+            <div class="card-body">
+                <div class="dashboard-chart-area">
+                    <canvas id="operationalTrendChart" role="img"
+                            aria-label="Grafik penjualan dan pembelian bulanan selama enam bulan terakhir">
+                        Grafik tren penjualan dan pembelian.
+                    </canvas>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 

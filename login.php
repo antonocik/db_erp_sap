@@ -14,6 +14,7 @@ if (is_logged_in()) {
 }
 
 $flash    = get_flash();
+$company  = company_profile();
 $username = (string) ($_SESSION['login_username'] ?? '');
 unset($_SESSION['login_username']);
 ?>
@@ -52,7 +53,7 @@ unset($_SESSION['login_username']);
                 <div class="auth-feature"><i class="bi bi-check-circle"></i><span>Hak akses terpisah untuk Admin, Gudang, Purchasing, dan Sales.</span></div>
             </div>
         </div>
-        <small class="text-white-50 position-relative">&copy; <?= date('Y') ?> <?= APP_COMPANY ?></small>
+        <small class="text-white-50 position-relative">&copy; <?= date('Y') ?> <?= e($company['nama_perusahaan']) ?></small>
     </section>
 
     <section class="auth-panel">
